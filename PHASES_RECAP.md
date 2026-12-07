@@ -466,6 +466,32 @@ server/src/
 
 ---
 
+## Phase 17 — Audit & refonte UI/UX (Impeccable)
+
+Refinement de l'existant (pas de redesign), audité avec le skill Impeccable puis testé dans le navigateur.
+
+### Fondations (`mobile/src/`)
+- `theme/index.ts` : tokens couleurs (texte secondaire `#6C6C70` pour le contraste AA), rayons, `HIT` (44 pt), `sheetStyles`, `sheetKeyboardProps` (props clavier des sheets, **natif uniquement**).
+- `components/ui/` : `SheetBackdrop` (fond assombri + tap pour fermer), `SheetTextInput` (BottomSheetTextInput en natif, TextInput sur web — la version web de @gorhom 5.2.8 crashe sur `_scrollRef` au démontage), `BackButton`, `SpaceCard`, `PrimaryButton`, `FormField`, `FlowLayout` (écrans à une question : retour, étapes, CTA en bas).
+- `utils/format.ts` (points à la française, dates relatives), `utils/haptics.ts` (no-op sur web).
+- App verrouillée en clair (`userInterfaceStyle: light`, StatusBar `dark`).
+
+### Conventions
+- **Toutes les sheets** : `backdropComponent={renderSheetBackdrop}` + `sheetStyles`. Champs dans une sheet → `SheetTextInput`. Les sheets du dashboard passent par la prop `overlay` de `SpacePullDown` (le fond couvre aussi l'en-tête).
+- Accessibilité : props `aria-*` (pas `accessibilityState`, ignoré par react-native-web), cibles ≥ 44 pt.
+- Icônes : lucide uniquement (emojis réservés aux icônes du catalogue, qui sont des données).
+
+### Corrections fonctionnelles
+- Édition d'une tâche : les réalisateurs (`doerIds`) sont conservés.
+- AddTaskSheet : reset après édition, état vide si catalogue vide, bouton de validation fixé en bas.
+- Réglages de l'espace visibles par tous (lecture seule si non-admin) pour partager le code.
+- Template d'espace sélectionné lisible ; création → `replace` vers l'invitation (pas de double création).
+- Inscription : checklist alignée sur le serveur (8 caractères, 1 majuscule, 1 chiffre).
+- Erreurs de suppression/renommage/join affichées (join : message français si code inconnu).
+- Dashboard : skeleton, erreur avec « Réessayer » + « Voir mes espaces », pull-to-refresh.
+
+---
+
 ## API REST — Résumé complet des endpoints
 
 | Méthode | Route | Auth? | Description |

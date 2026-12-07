@@ -1,48 +1,45 @@
-import React, { forwardRef, useCallback, useMemo } from 'react';
+import React, { forwardRef, useCallback } from 'react';
 import { View, Text, StyleSheet, Pressable } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { confirmDestructive, showAlert } from '../../utils/dialog';
 import BottomSheet, { BottomSheetView } from '@gorhom/bottom-sheet';
 import { useQueryClient } from '@tanstack/react-query';
 import { Trash2, Pencil } from 'lucide-react-native';
 import { deleteTask } from '../../services/api';
-import type { TaskHistoryItemDTO } from '../../types/dashboard';
+import { renderSheetBackdrop } from '../ui/SheetBackdrop';
+import { colors, radius, sheetStyles } from '../../theme';
+import { formatFullDate, formatPoints, initial } from '../../utils/format';
+import { haptics } from '../../utils/haptics';
+import type { TaskHistoryItemDTO, UserBalanceDTO } from '../../types/dashboard';
 
 interface TaskDetailsSheetProps {
     groupId: string;
     task: TaskHistoryItemDTO | null;
+    members: UserBalanceDTO[];
     onClose: () => void;
     onEdit: (task: TaskHistoryItemDTO) => void;
 }
 
-function formatFullDate(iso: string): string {
-    const date = new Date(iso);
-    const day = date.getDate().toString().padStart(2, '0');
-    const month = (date.getMonth() + 1).toString().padStart(2, '0');
-    const year = date.getFullYear();
-    const hours = date.getHours().toString().padStart(2, '0');
-    const mins = date.getMinutes().toString().padStart(2, '0');
-    return `${day}/${month}/${year} à ${hours}:${mins}`;
-}
-
 const TaskDetailsSheet = forwardRef<BottomSheet, TaskDetailsSheetProps>(
-    ({ groupId, task, onClose, onEdit }, ref) => {
+    ({ groupId, task, members, onClose, onEdit }, ref) => {
         const queryClient = useQueryClient();
-        const snapPoints = useMemo(() => ['45%'], []);
+        const insets = useSafeAreaInsets();
 
         const handleDelete = useCallback(() => {
             if (!task) return;
 
             confirmDestructive({
                 title: 'Supprimer cette tâche ?',
-                message: 'Les soldes de l\u2019espace seront recalculés.',
+                message: 'Les soldes de l’espace seront recalculés.',
                 confirmText: 'Supprimer',
                 onConfirm: async () => {
                     try {
                         await deleteTask(groupId, task.id);
+                        haptics.warning();
                         queryClient.invalidateQueries({ queryKey: ['dashboard'] });
                         onClose();
                     } catch (e) {
-                        showAlert('Erreur', (e as Error).message);
+                        showAlert('Suppression impossible', (e as Error).message);
                     }
                 },
             });
@@ -54,71 +51,88 @@ const TaskDetailsSheet = forwardRef<BottomSheet, TaskDetailsSheetProps>(
             setTimeout(() => onEdit(task), 200);
         }, [task, onClose, onEdit]);
 
+        const beneficiaryNames = task
+            ? members.filter((m) => task.beneficiaryIds.includes(m.userId)).map((m) => m.userName)
+            : [];
+        const everyone = task !== null && beneficiaryNames.length === members.length;
+        const share = task && task.beneficiaryIds.length > 0 ? task.value / task.beneficiaryIds.length : 0;
+
         return (
             <BottomSheet
                 ref={ref}
                 index={-1}
-                snapPoints={snapPoints}
                 enablePanDownToClose
                 onClose={onClose}
-                backgroundStyle={styles.sheetBackground}
-                handleIndicatorStyle={styles.handleIndicator}
+                backdropComponent={renderSheetBackdrop}
+                backgroundStyle={sheetStyles.background}
+                handleIndicatorStyle={sheetStyles.handleIndicator}
             >
-                <BottomSheetView style={styles.content}>
+                <BottomSheetView style={[styles.content, { paddingBottom: Math.max(insets.bottom, 16) + 8 }]}>
                     {task && (
                         <>
-                            {/* Header with edit icon */}
+                            {/* Header */}
                             <View style={styles.header}>
                                 <View style={styles.avatar}>
                                     <Text style={styles.avatarText}>
-                                        {task.doerNames.length > 1
-                                            ? '+'
-                                            : task.doerNames[0]?.charAt(0).toUpperCase()}
+                                        {task.doerNames.length > 1 ? task.doerNames.length : initial(task.doerNames[0])}
                                     </Text>
                                 </View>
                                 <View style={styles.headerInfo}>
-                                    <Text style={styles.taskName}>{task.taskName}</Text>
+                                    <Text style={styles.taskName} accessibilityRole="header" numberOfLines={2}>
+                                        {task.taskName}
+                                    </Text>
                                     <Text style={styles.doerName}>par {task.doerNames.join(' & ')}</Text>
                                 </View>
-                                <Pressable
-                                    style={({ pressed }) => [
-                                        styles.editIcon,
-                                        pressed && styles.editIconPressed,
-                                    ]}
-                                    onPress={handleEdit}
-                                >
-                                    <Pencil size={20} color="#007AFF" strokeWidth={2.2} />
-                                </Pressable>
                             </View>
 
                             {/* Details */}
                             <View style={styles.detailsCard}>
                                 <View style={styles.detailRow}>
-                                    <Text style={styles.detailLabel}>Réalisée le</Text>
-                                    <Text style={styles.detailValue}>
-                                        {formatFullDate(task.date)}
-                                    </Text>
+                                    <Text style={styles.detailLabel}>Date</Text>
+                                    <Text style={styles.detailValue}>{formatFullDate(task.date)}</Text>
                                 </View>
                                 <View style={styles.separator} />
                                 <View style={styles.detailRow}>
                                     <Text style={styles.detailLabel}>Valeur</Text>
-                                    <Text style={styles.detailValueBold}>{task.value} pts</Text>
+                                    <Text style={styles.detailValueBold}>{formatPoints(task.value)} pts</Text>
                                 </View>
+                                <View style={styles.separator} />
+                                <View style={styles.detailRow}>
+                                    <Text style={styles.detailLabel}>Pour</Text>
+                                    <Text style={styles.detailValue} numberOfLines={2}>
+                                        {everyone ? 'Tout le monde' : beneficiaryNames.join(', ') || '—'}
+                                    </Text>
+                                </View>
+                                {share > 0 && (
+                                    <>
+                                        <View style={styles.separator} />
+                                        <View style={styles.detailRow}>
+                                            <Text style={styles.detailLabel}>Part de chacun</Text>
+                                            <Text style={styles.detailValue}>{formatPoints(share)} pts</Text>
+                                        </View>
+                                    </>
+                                )}
                             </View>
 
-                            {/* Delete button — visible for everyone */}
-                            <Pressable
-                                style={({ pressed }) => [
-                                    styles.deleteButton,
-                                    pressed && styles.deleteButtonPressed,
-                                ]}
-                                onPress={handleDelete}
-                            >
-                                <Trash2 size={18} color="#FFFFFF" strokeWidth={2.5} />
-                                <Text style={styles.deleteButtonText}>
-                                    Supprimer cette tâche
-                                </Text>
-                            </Pressable>
+                            {/* Actions */}
+                            <View style={styles.actions}>
+                                <Pressable
+                                    style={({ pressed }) => [styles.editButton, pressed && styles.editButtonPressed]}
+                                    onPress={handleEdit}
+                                    accessibilityRole="button"
+                                >
+                                    <Pencil size={18} color={colors.onInk} strokeWidth={2.25} />
+                                    <Text style={styles.editButtonText}>Modifier</Text>
+                                </Pressable>
+                                <Pressable
+                                    style={({ pressed }) => [styles.deleteButton, pressed && styles.deleteButtonPressed]}
+                                    onPress={handleDelete}
+                                    accessibilityRole="button"
+                                >
+                                    <Trash2 size={18} color={colors.negative} strokeWidth={2.25} />
+                                    <Text style={styles.deleteButtonText}>Supprimer</Text>
+                                </Pressable>
+                            </View>
                         </>
                     )}
                 </BottomSheetView>
@@ -131,20 +145,9 @@ TaskDetailsSheet.displayName = 'TaskDetailsSheet';
 export default TaskDetailsSheet;
 
 const styles = StyleSheet.create({
-    sheetBackground: {
-        backgroundColor: '#FFFFFF',
-        borderTopLeftRadius: 24,
-        borderTopRightRadius: 24,
-    },
-    handleIndicator: {
-        backgroundColor: '#D1D1D6',
-        width: 36,
-    },
     content: {
-        flex: 1,
-        paddingHorizontal: 24,
-        paddingTop: 8,
-        paddingBottom: 34,
+        paddingHorizontal: 20,
+        paddingTop: 4,
         gap: 20,
     },
     header: {
@@ -156,14 +159,14 @@ const styles = StyleSheet.create({
         width: 48,
         height: 48,
         borderRadius: 24,
-        backgroundColor: '#F2F2F7',
+        backgroundColor: colors.surfaceMuted,
         justifyContent: 'center',
         alignItems: 'center',
     },
     avatarText: {
         fontSize: 20,
         fontWeight: '700',
-        color: '#1C1C1E',
+        color: colors.label,
     },
     headerInfo: {
         flex: 1,
@@ -171,68 +174,86 @@ const styles = StyleSheet.create({
     taskName: {
         fontSize: 22,
         fontWeight: '800',
-        color: '#1C1C1E',
+        color: colors.label,
+        letterSpacing: -0.3,
     },
     doerName: {
         fontSize: 15,
-        color: '#8E8E93',
+        color: colors.secondaryLabel,
         marginTop: 2,
     },
-    editIcon: {
-        width: 44,
-        height: 44,
-        borderRadius: 22,
-        backgroundColor: '#F2F2F7',
-        justifyContent: 'center',
-        alignItems: 'center',
-    },
-    editIconPressed: {
-        opacity: 0.6,
-    },
     detailsCard: {
-        backgroundColor: '#F9F9FB',
-        borderRadius: 14,
-        padding: 16,
+        backgroundColor: colors.surfaceMuted,
+        borderRadius: radius.md,
+        paddingHorizontal: 16,
+        paddingVertical: 6,
     },
     detailRow: {
         flexDirection: 'row',
         justifyContent: 'space-between',
         alignItems: 'center',
-        paddingVertical: 4,
+        gap: 16,
+        paddingVertical: 10,
     },
     separator: {
-        height: 1,
-        backgroundColor: '#E5E5EA',
-        marginVertical: 8,
+        height: StyleSheet.hairlineWidth,
+        backgroundColor: colors.disabled,
     },
     detailLabel: {
         fontSize: 15,
-        color: '#8E8E93',
+        color: colors.secondaryLabel,
     },
     detailValue: {
+        flexShrink: 1,
         fontSize: 15,
-        color: '#1C1C1E',
+        color: colors.label,
+        textAlign: 'right',
+        fontVariant: ['tabular-nums'],
     },
     detailValueBold: {
         fontSize: 15,
         fontWeight: '700',
-        color: '#1C1C1E',
+        color: colors.label,
+        fontVariant: ['tabular-nums'],
     },
-    deleteButton: {
+    actions: {
+        flexDirection: 'row',
+        gap: 10,
+    },
+    editButton: {
+        flex: 1,
         flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'center',
-        gap: 10,
-        backgroundColor: '#FF3B30',
-        borderRadius: 14,
-        paddingVertical: 16,
+        gap: 8,
+        backgroundColor: colors.ink,
+        borderRadius: radius.md,
+        minHeight: 52,
+    },
+    editButtonPressed: {
+        backgroundColor: colors.inkPressed,
+    },
+    editButtonText: {
+        fontSize: 17,
+        fontWeight: '700',
+        color: colors.onInk,
+    },
+    deleteButton: {
+        flex: 1,
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 8,
+        backgroundColor: colors.negativeSoft,
+        borderRadius: radius.md,
+        minHeight: 52,
     },
     deleteButtonPressed: {
-        opacity: 0.85,
+        backgroundColor: colors.negativeSoftPressed,
     },
     deleteButtonText: {
         fontSize: 17,
-        fontWeight: '700',
-        color: '#FFFFFF',
+        fontWeight: '600',
+        color: colors.negative,
     },
 });

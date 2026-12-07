@@ -1,4 +1,4 @@
-import { DarkTheme, DefaultTheme, ThemeProvider } from '@react-navigation/native';
+import { DefaultTheme, ThemeProvider } from '@react-navigation/native';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { Stack, useRouter, useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
@@ -6,7 +6,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { useEffect } from 'react';
 import 'react-native-reanimated';
 
-import { useColorScheme } from '@/hooks/use-color-scheme';
+import { colors } from '../src/theme';
 import { queryClient } from '../src/services/api';
 import { AuthProvider, useAuth } from '../src/context/AuthContext';
 
@@ -49,16 +49,22 @@ function RootNavigator() {
   );
 }
 
+// The UI is designed light-only for now: lock the navigation theme so
+// screens never flash dark backgrounds behind light content.
+const navigationTheme = {
+  ...DefaultTheme,
+  colors: { ...DefaultTheme.colors, background: colors.background, card: colors.surface, text: colors.label, primary: colors.tint },
+};
+
 export default function RootLayout() {
-  const colorScheme = useColorScheme();
 
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <QueryClientProvider client={queryClient}>
         <AuthProvider>
-          <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
+          <ThemeProvider value={navigationTheme}>
             <RootNavigator />
-            <StatusBar style="auto" />
+            <StatusBar style="dark" />
           </ThemeProvider>
         </AuthProvider>
       </QueryClientProvider>

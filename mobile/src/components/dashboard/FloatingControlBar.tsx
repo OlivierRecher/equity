@@ -1,32 +1,44 @@
 import React from 'react';
 import { View, Text, StyleSheet, Pressable } from 'react-native';
-import { Plus, ChevronRight } from 'lucide-react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Plus, LayoutList } from 'lucide-react-native';
+import { colors } from '../../theme';
 
 interface FloatingControlBarProps {
     onAddPress: () => void;
     onCatalogPress: () => void;
 }
 
+/**
+ * Bottom action bar. "Ajouter" is the primary action (filled ink);
+ * "Catalogue" is secondary (white) so the eye lands on logging a task first.
+ */
 export default function FloatingControlBar({
     onAddPress,
     onCatalogPress,
-}: FloatingControlBarProps) {
+}: Readonly<FloatingControlBarProps>) {
+    const insets = useSafeAreaInsets();
+
     return (
-        <View style={styles.container}>
+        <View style={[styles.container, { bottom: Math.max(insets.bottom, 16) + 8 }]}>
             <Pressable
-                style={({ pressed }) => [styles.pill, pressed && styles.pillPressed]}
-                onPress={onAddPress}
+                style={({ pressed }) => [styles.pill, styles.secondary, pressed && styles.secondaryPressed]}
+                onPress={onCatalogPress}
+                accessibilityRole="button"
+                accessibilityLabel="Catalogue des tâches"
             >
-                <Text style={styles.pillText}>Ajouter</Text>
-                <Plus size={20} color="#FFFFFF" strokeWidth={3} />
+                <LayoutList size={20} color={colors.label} strokeWidth={2.25} />
+                <Text style={styles.secondaryText}>Catalogue</Text>
             </Pressable>
 
             <Pressable
-                style={({ pressed }) => [styles.pill, pressed && styles.pillPressed]}
-                onPress={onCatalogPress}
+                style={({ pressed }) => [styles.pill, styles.primary, pressed && styles.primaryPressed]}
+                onPress={onAddPress}
+                accessibilityRole="button"
+                accessibilityLabel="Ajouter une tâche réalisée"
             >
-                <Text style={styles.pillText}>Catalogue</Text>
-                <ChevronRight size={20} color="#FFFFFF" strokeWidth={3} />
+                <Plus size={22} color={colors.onInk} strokeWidth={2.75} />
+                <Text style={styles.primaryText}>Ajouter</Text>
             </Pressable>
         </View>
     );
@@ -35,34 +47,47 @@ export default function FloatingControlBar({
 const styles = StyleSheet.create({
     container: {
         position: 'absolute',
-        bottom: 40,
-        left: 24,
-        right: 24,
+        left: 20,
+        right: 20,
         flexDirection: 'row',
-        gap: 12,
+        gap: 10,
     },
     pill: {
-        flex: 1,
         flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'center',
-        backgroundColor: '#1C1C1E',
         borderRadius: 18,
         paddingVertical: 16,
-        paddingHorizontal: 20,
+        paddingHorizontal: 18,
         gap: 8,
         shadowColor: '#000',
         shadowOffset: { width: 0, height: 6 },
-        shadowOpacity: 0.15,
+        shadowOpacity: 0.12,
         shadowRadius: 16,
         elevation: 8,
     },
-    pillPressed: {
-        backgroundColor: '#3A3A3C',
+    primary: {
+        flex: 1.4,
+        backgroundColor: colors.ink,
     },
-    pillText: {
-        fontSize: 16,
+    primaryPressed: {
+        backgroundColor: colors.inkPressed,
+    },
+    primaryText: {
+        fontSize: 17,
         fontWeight: '700',
-        color: '#FFFFFF',
+        color: colors.onInk,
+    },
+    secondary: {
+        flex: 1,
+        backgroundColor: colors.surface,
+    },
+    secondaryPressed: {
+        backgroundColor: colors.surfacePressed,
+    },
+    secondaryText: {
+        fontSize: 16,
+        fontWeight: '600',
+        color: colors.label,
     },
 });

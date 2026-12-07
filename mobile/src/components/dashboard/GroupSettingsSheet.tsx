@@ -2,14 +2,13 @@ import React, { forwardRef, useState, useCallback } from 'react';
 import {
     View,
     Text,
-    TextInput,
     Pressable,
     StyleSheet,
     ActivityIndicator,
 } from 'react-native';
-import { confirmDestructive } from '../../utils/dialog';
+import { confirmDestructive, shareText, showAlert } from '../../utils/dialog';
 import BottomSheet, { BottomSheetScrollView } from '@gorhom/bottom-sheet';
-import { Copy, Trash2, Check } from 'lucide-react-native';
+import { Copy, Trash2, Check, Share2, UserMinus } from 'lucide-react-native';
 import { useQueryClient } from '@tanstack/react-query';
 import * as Clipboard from 'expo-clipboard';
 import {
@@ -17,6 +16,11 @@ import {
     removeGroupMember,
     deleteGroup,
 } from '../../services/api';
+import { renderSheetBackdrop } from '../ui/SheetBackdrop';
+import SheetTextInput from '../ui/SheetTextInput';
+import { colors, radius, sheetStyles, sheetKeyboardProps, HIT } from '../../theme';
+import { initial } from '../../utils/format';
+import { haptics } from '../../utils/haptics';
 import type { GroupMemberDTO } from '../../types/dashboard';
 
 interface GroupSettingsSheetProps {
@@ -25,26 +29,38 @@ interface GroupSettingsSheetProps {
     groupCode: string;
     members: GroupMemberDTO[];
     currentUserId: string;
+    isAdmin: boolean;
     onDeleted: () => void;
 }
 
 const GroupSettingsSheet = forwardRef<BottomSheet, GroupSettingsSheetProps>(
-    ({ groupId, groupName, groupCode, members, currentUserId, onDeleted }, ref) => {
+    ({ groupId, groupName, groupCode, members, currentUserId, isAdmin, onDeleted }, ref) => {
         const queryClient = useQueryClient();
         const [name, setName] = useState(groupName);
         const [isSavingName, setIsSavingName] = useState(false);
+        const [nameSaved, setNameSaved] = useState(false);
         const [codeCopied, setCodeCopied] = useState(false);
 
         // Sync name when groupName prop changes
         React.useEffect(() => { setName(groupName); }, [groupName]);
 
         const handleSaveName = useCallback(async () => {
-            if (!name.trim() || name === groupName) return;
+            const trimmed = name.trim();
+            if (!trimmed) {
+                setName(groupName);
+                return;
+            }
+            if (trimmed === groupName) return;
             setIsSavingName(true);
             try {
-                await updateGroupName(groupId, name.trim());
+                await updateGroupName(groupId, trimmed);
                 queryClient.invalidateQueries({ queryKey: ['userSpaces'] });
                 queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+                setNameSaved(true);
+                setTimeout(() => setNameSaved(false), 2000);
+            } catch (e) {
+                setName(groupName);
+                showAlert('Renommage impossible', (e as Error).message);
             } finally {
                 setIsSavingName(false);
             }
@@ -52,110 +68,167 @@ const GroupSettingsSheet = forwardRef<BottomSheet, GroupSettingsSheetProps>(
 
         const handleCopyCode = useCallback(async () => {
             await Clipboard.setStringAsync(groupCode);
+            haptics.success();
             setCodeCopied(true);
             setTimeout(() => setCodeCopied(false), 2000);
         }, [groupCode]);
 
+        const handleShareCode = useCallback(() => {
+            void shareText(`Rejoins « ${groupName} » sur Equity avec le code : ${groupCode}`);
+        }, [groupName, groupCode]);
+
         const handleRemoveMember = useCallback((member: GroupMemberDTO) => {
             confirmDestructive({
-                title: 'Retirer le membre',
-                message: `Retirer ${member.userName} de cet espace ?`,
+                title: `Retirer ${member.userName} ?`,
+                message: 'Cette personne n’aura plus accès à l’espace. Son historique de tâches est conservé.',
                 confirmText: 'Retirer',
                 onConfirm: async () => {
-                    await removeGroupMember(groupId, member.userId);
-                    queryClient.invalidateQueries({ queryKey: ['dashboard'] });
-                    queryClient.invalidateQueries({ queryKey: ['userSpaces'] });
+                    try {
+                        await removeGroupMember(groupId, member.userId);
+                        queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+                        queryClient.invalidateQueries({ queryKey: ['userSpaces'] });
+                    } catch (e) {
+                        showAlert('Action impossible', (e as Error).message);
+                    }
                 },
             });
         }, [groupId, queryClient]);
 
         const handleDeleteGroup = useCallback(() => {
             confirmDestructive({
-                title: 'Supprimer l\'espace',
-                message: 'Cette action est irréversible. Toutes les données seront supprimées.',
-                confirmText: 'Supprimer',
+                title: `Supprimer « ${groupName} » ?`,
+                message: 'L’espace, son catalogue et tout l’historique seront définitivement supprimés pour tous les membres.',
+                confirmText: 'Supprimer définitivement',
                 onConfirm: async () => {
-                    await deleteGroup(groupId);
-                    queryClient.invalidateQueries({ queryKey: ['userSpaces'] });
-                    onDeleted();
+                    try {
+                        await deleteGroup(groupId);
+                        queryClient.invalidateQueries({ queryKey: ['userSpaces'] });
+                        onDeleted();
+                    } catch (e) {
+                        showAlert('Suppression impossible', (e as Error).message);
+                    }
                 },
             });
-        }, [groupId, queryClient, onDeleted]);
+        }, [groupId, groupName, queryClient, onDeleted]);
 
         return (
             <BottomSheet
                 ref={ref}
                 index={-1}
-                snapPoints={['75%']}
+                snapPoints={['80%', '95%']}
+                enableDynamicSizing={false}
                 enablePanDownToClose
-                backgroundStyle={styles.sheetBackground}
-                handleIndicatorStyle={styles.handleIndicator}
+                {...sheetKeyboardProps}
+                backdropComponent={renderSheetBackdrop}
+                backgroundStyle={sheetStyles.background}
+                handleIndicatorStyle={sheetStyles.handleIndicator}
             >
-                <BottomSheetScrollView contentContainerStyle={styles.scrollContent}>
+                <BottomSheetScrollView contentContainerStyle={styles.scrollContent} keyboardShouldPersistTaps="handled">
+                    <Text style={styles.title} accessibilityRole="header">Réglages de l’espace</Text>
+
                     {/* Group Name */}
-                    <Text style={styles.sectionLabel}>Nom de l'espace</Text>
-                    <View style={styles.nameRow}>
-                        <TextInput
-                            style={styles.nameInput}
-                            value={name}
-                            onChangeText={setName}
-                            onBlur={handleSaveName}
-                            onSubmitEditing={handleSaveName}
-                            returnKeyType="done"
-                        />
-                        {isSavingName && <ActivityIndicator size="small" color="#8E8E93" />}
-                    </View>
+                    <Text style={styles.sectionLabel}>Nom</Text>
+                    {isAdmin ? (
+                        <View style={styles.nameRow}>
+                            <SheetTextInput
+                                style={styles.nameInput}
+                                value={name}
+                                onChangeText={setName}
+                                onBlur={handleSaveName}
+                                onSubmitEditing={handleSaveName}
+                                returnKeyType="done"
+                                maxLength={40}
+                                accessibilityLabel="Nom de l’espace"
+                            />
+                            <View style={styles.nameStatus}>
+                                {isSavingName && <ActivityIndicator size="small" color={colors.secondaryLabel} />}
+                                {!isSavingName && nameSaved && <Check size={20} color={colors.positive} strokeWidth={2.75} />}
+                            </View>
+                        </View>
+                    ) : (
+                        <View style={styles.readonlyField}>
+                            <Text style={styles.readonlyText}>{groupName}</Text>
+                        </View>
+                    )}
 
                     {/* Invite Code */}
-                    <Text style={styles.sectionLabel}>Code d'invitation</Text>
-                    <Pressable
-                        style={({ pressed }) => [styles.codeCard, pressed && styles.codeCardPressed]}
-                        onPress={handleCopyCode}
-                    >
-                        <Text style={styles.codeText}>{groupCode}</Text>
-                        {codeCopied ? (
-                            <Check size={20} color="#34C759" strokeWidth={2.5} />
-                        ) : (
-                            <Copy size={20} color="#8E8E93" strokeWidth={2.5} />
-                        )}
-                    </Pressable>
+                    <Text style={styles.sectionLabel}>Inviter quelqu’un</Text>
+                    <View style={styles.codeCard}>
+                        <Text style={styles.codeText} selectable accessibilityLabel={`Code d’invitation ${groupCode.split('').join(' ')}`}>
+                            {groupCode}
+                        </Text>
+                        <View style={styles.codeActions}>
+                            <Pressable
+                                style={({ pressed }) => [styles.codeAction, pressed && styles.codeActionPressed]}
+                                onPress={handleCopyCode}
+                                accessibilityRole="button"
+                                accessibilityLabel={codeCopied ? 'Code copié' : 'Copier le code'}
+                            >
+                                {codeCopied ? (
+                                    <Check size={20} color={colors.positive} strokeWidth={2.75} />
+                                ) : (
+                                    <Copy size={20} color={colors.label} strokeWidth={2.25} />
+                                )}
+                            </Pressable>
+                            <Pressable
+                                style={({ pressed }) => [styles.codeAction, pressed && styles.codeActionPressed]}
+                                onPress={handleShareCode}
+                                accessibilityRole="button"
+                                accessibilityLabel="Partager le code"
+                            >
+                                <Share2 size={20} color={colors.label} strokeWidth={2.25} />
+                            </Pressable>
+                        </View>
+                    </View>
 
                     {/* Members */}
-                    <Text style={styles.sectionLabel}>Membres</Text>
+                    <Text style={styles.sectionLabel}>Membres · {members.length}</Text>
                     <View style={styles.membersList}>
-                        {members.map((member) => (
-                            <View key={member.userId} style={styles.memberRow}>
-                                <View style={styles.memberAvatar}>
-                                    <Text style={styles.memberAvatarText}>
-                                        {member.userName.charAt(0).toUpperCase()}
-                                    </Text>
+                        {members.map((member, index) => {
+                            const isMe = member.userId === currentUserId;
+                            return (
+                                <View
+                                    key={member.userId}
+                                    style={[styles.memberRow, index < members.length - 1 && styles.memberDivider]}
+                                >
+                                    <View style={styles.memberAvatar}>
+                                        <Text style={styles.memberAvatarText}>{initial(member.userName)}</Text>
+                                    </View>
+                                    <View style={styles.memberInfo}>
+                                        <Text style={styles.memberName} numberOfLines={1}>
+                                            {member.userName}
+                                            {isMe ? <Text style={styles.memberMe}>  (toi)</Text> : null}
+                                        </Text>
+                                        <Text style={styles.memberRole}>
+                                            {member.role === 'ADMIN' ? 'Admin' : 'Membre'}
+                                        </Text>
+                                    </View>
+                                    {isAdmin && !isMe && (
+                                        <Pressable
+                                            onPress={() => handleRemoveMember(member)}
+                                            style={({ pressed }) => [styles.removeButton, pressed && styles.removeButtonPressed]}
+                                            accessibilityRole="button"
+                                            accessibilityLabel={`Retirer ${member.userName} de l’espace`}
+                                        >
+                                            <UserMinus size={20} color={colors.negative} strokeWidth={2.25} />
+                                        </Pressable>
+                                    )}
                                 </View>
-                                <View style={styles.memberInfo}>
-                                    <Text style={styles.memberName}>{member.userName}</Text>
-                                    <Text style={styles.memberRole}>
-                                        {member.role === 'ADMIN' ? 'Admin' : 'Membre'}
-                                    </Text>
-                                </View>
-                                {member.userId !== currentUserId && (
-                                    <Pressable
-                                        onPress={() => handleRemoveMember(member)}
-                                        hitSlop={8}
-                                    >
-                                        <Trash2 size={18} color="#FF3B30" strokeWidth={2.5} />
-                                    </Pressable>
-                                )}
-                            </View>
-                        ))}
+                            );
+                        })}
                     </View>
 
                     {/* Delete Group */}
-                    <Pressable
-                        style={({ pressed }) => [styles.deleteButton, pressed && styles.deleteButtonPressed]}
-                        onPress={handleDeleteGroup}
-                    >
-                        <Trash2 size={18} color="#FF3B30" strokeWidth={2.5} />
-                        <Text style={styles.deleteButtonText}>Supprimer l'espace</Text>
-                    </Pressable>
+                    {isAdmin && (
+                        <Pressable
+                            style={({ pressed }) => [styles.deleteButton, pressed && styles.deleteButtonPressed]}
+                            onPress={handleDeleteGroup}
+                            accessibilityRole="button"
+                        >
+                            <Trash2 size={18} color={colors.negative} strokeWidth={2.25} />
+                            <Text style={styles.deleteButtonText}>Supprimer l’espace</Text>
+                        </Pressable>
+                    )}
                 </BottomSheetScrollView>
             </BottomSheet>
         );
@@ -166,87 +239,120 @@ GroupSettingsSheet.displayName = 'GroupSettingsSheet';
 export default GroupSettingsSheet;
 
 const styles = StyleSheet.create({
-    sheetBackground: {
-        backgroundColor: '#FFFFFF',
-        borderRadius: 24,
-        shadowColor: '#000',
-        shadowOffset: { width: 0, height: -4 },
-        shadowOpacity: 0.08,
-        shadowRadius: 20,
-        elevation: 8,
-    },
-    handleIndicator: {
-        backgroundColor: '#D1D1D6',
-        width: 36,
-        height: 4,
-    },
     scrollContent: {
-        paddingHorizontal: 24,
+        paddingHorizontal: 20,
+        paddingTop: 4,
         paddingBottom: 60,
+    },
+    title: {
+        fontSize: 24,
+        fontWeight: '800',
+        color: colors.label,
+        letterSpacing: -0.3,
+        marginBottom: 4,
     },
     sectionLabel: {
         fontSize: 13,
         fontWeight: '600',
-        color: '#8E8E93',
+        color: colors.secondaryLabel,
         textTransform: 'uppercase',
-        letterSpacing: 1,
-        marginTop: 20,
-        marginBottom: 10,
+        letterSpacing: 0.6,
+        marginTop: 24,
+        marginBottom: 8,
+        marginLeft: 4,
     },
     nameRow: {
         flexDirection: 'row',
         alignItems: 'center',
-        gap: 12,
+        backgroundColor: colors.surfaceMuted,
+        borderRadius: radius.md,
+        paddingRight: 12,
     },
     nameInput: {
         flex: 1,
-        fontSize: 18,
+        fontSize: 17,
         fontWeight: '600',
-        color: '#1C1C1E',
-        backgroundColor: '#F2F2F7',
-        borderRadius: 14,
-        padding: 16,
+        color: colors.label,
+        paddingHorizontal: 16,
+        height: 52,
+    },
+    nameStatus: {
+        width: 24,
+        alignItems: 'center',
+    },
+    readonlyField: {
+        backgroundColor: colors.surfaceMuted,
+        borderRadius: radius.md,
+        paddingHorizontal: 16,
+        minHeight: 52,
+        justifyContent: 'center',
+    },
+    readonlyText: {
+        fontSize: 17,
+        fontWeight: '600',
+        color: colors.label,
     },
     codeCard: {
         flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'space-between',
-        backgroundColor: '#F2F2F7',
-        borderRadius: 14,
-        padding: 16,
-    },
-    codeCardPressed: {
-        backgroundColor: '#E5E5EA',
+        backgroundColor: colors.surfaceMuted,
+        borderRadius: radius.md,
+        paddingLeft: 16,
+        paddingRight: 6,
+        paddingVertical: 6,
     },
     codeText: {
-        fontSize: 22,
+        fontSize: 24,
         fontWeight: '800',
-        color: '#1C1C1E',
-        letterSpacing: 3,
+        color: colors.label,
+        letterSpacing: 4,
+        fontVariant: ['tabular-nums'],
+    },
+    codeActions: {
+        flexDirection: 'row',
+        gap: 4,
+    },
+    codeAction: {
+        width: HIT,
+        height: HIT,
+        borderRadius: HIT / 2,
+        justifyContent: 'center',
+        alignItems: 'center',
+    },
+    codeActionPressed: {
+        backgroundColor: colors.surfacePressed,
     },
     membersList: {
-        gap: 8,
+        backgroundColor: colors.surfaceMuted,
+        borderRadius: radius.md,
+        overflow: 'hidden',
     },
     memberRow: {
         flexDirection: 'row',
         alignItems: 'center',
-        backgroundColor: '#F2F2F7',
-        borderRadius: 14,
-        padding: 14,
+        paddingVertical: 10,
+        paddingLeft: 14,
+        paddingRight: 6,
         gap: 12,
+        minHeight: 60,
+    },
+    memberDivider: {
+        borderBottomWidth: StyleSheet.hairlineWidth,
+        borderBottomColor: colors.disabled,
     },
     memberAvatar: {
         width: 36,
         height: 36,
         borderRadius: 18,
-        backgroundColor: '#E5E5EA',
+        backgroundColor: colors.surface,
         justifyContent: 'center',
         alignItems: 'center',
     },
     memberAvatarText: {
         fontSize: 15,
         fontWeight: '700',
-        color: '#1C1C1E',
+        color: colors.label,
     },
     memberInfo: {
         flex: 1,
@@ -254,28 +360,43 @@ const styles = StyleSheet.create({
     memberName: {
         fontSize: 16,
         fontWeight: '600',
-        color: '#1C1C1E',
+        color: colors.label,
+    },
+    memberMe: {
+        fontSize: 14,
+        fontWeight: '400',
+        color: colors.secondaryLabel,
     },
     memberRole: {
-        fontSize: 12,
-        color: '#8E8E93',
+        fontSize: 13,
+        color: colors.secondaryLabel,
+    },
+    removeButton: {
+        width: HIT,
+        height: HIT,
+        borderRadius: HIT / 2,
+        justifyContent: 'center',
+        alignItems: 'center',
+    },
+    removeButtonPressed: {
+        backgroundColor: colors.negativeSoft,
     },
     deleteButton: {
         flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'center',
         gap: 8,
-        marginTop: 32,
-        backgroundColor: '#FFF0F0',
-        borderRadius: 14,
-        paddingVertical: 16,
+        marginTop: 36,
+        backgroundColor: colors.negativeSoft,
+        borderRadius: radius.md,
+        minHeight: 52,
     },
     deleteButtonPressed: {
-        backgroundColor: '#FFE0E0',
+        backgroundColor: colors.negativeSoftPressed,
     },
     deleteButtonText: {
-        fontSize: 16,
+        fontSize: 17,
         fontWeight: '600',
-        color: '#FF3B30',
+        color: colors.negative,
     },
 });

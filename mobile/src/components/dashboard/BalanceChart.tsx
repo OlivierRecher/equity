@@ -6,16 +6,19 @@ import Animated, {
     withTiming,
     withDelay,
     Easing,
+    useReducedMotion,
 } from 'react-native-reanimated';
+import { colors, radius } from '../../theme';
+import { formatPoints } from '../../utils/format';
 import type { UserBalanceDTO } from '../../types/dashboard';
 
 interface BalanceChartProps {
     balances: UserBalanceDTO[];
 }
 
-const BAR_HEIGHT = 36;
-const BAR_GAP = 14;
-const ANIMATION_DURATION = 800;
+const BAR_HEIGHT = 32;
+const BAR_GAP = 10;
+const ANIMATION_DURATION = 600;
 
 /**
  * Animated horizontal bar for a single user balance.
@@ -29,17 +32,22 @@ function BalanceBar({
     maxAbsBalance: number;
     index: number;
 }) {
-    const progress = useSharedValue(0);
+    const reduceMotion = useReducedMotion();
+    const progress = useSharedValue(reduceMotion ? 1 : 0);
 
     useEffect(() => {
+        if (reduceMotion) {
+            progress.value = 1;
+            return;
+        }
         progress.value = withDelay(
-            index * 120,
+            index * 80,
             withTiming(1, {
                 duration: ANIMATION_DURATION,
                 easing: Easing.out(Easing.cubic),
             }),
         );
-    }, [index, progress]);
+    }, [index, progress, reduceMotion]);
 
     const isPositive = item.balance >= 0;
     const barWidthPercent =
@@ -50,8 +58,14 @@ function BalanceBar({
         opacity: 0.3 + 0.7 * progress.value,
     }));
 
+    const amount = formatPoints(item.balance, { signed: true });
+
     return (
-        <View style={styles.rowContainer}>
+        <View
+            style={styles.rowContainer}
+            accessible
+            accessibilityLabel={`${item.userName} : ${amount} points`}
+        >
             {/* Name label */}
             <Text style={styles.nameLabel} numberOfLines={1}>
                 {item.userName}
@@ -80,15 +94,14 @@ function BalanceBar({
                     isPositive ? styles.amountPositive : styles.amountNegative,
                 ]}
             >
-                {isPositive ? '+' : ''}
-                {item.balance.toFixed(1)}
+                {amount}
             </Text>
         </View>
     );
 }
 
 /**
- * BalanceChart — Trade Republic style horizontal bar chart.
+ * BalanceChart — diverging horizontal bar chart.
  *
  * - Green bars (credit) extend right from center
  * - Red bars (debt) extend left from center
@@ -102,7 +115,7 @@ export default function BalanceChart({ balances }: BalanceChartProps) {
 
     return (
         <View style={styles.container}>
-            <Text style={styles.title}>Balances</Text>
+            <Text style={styles.title} accessibilityRole="header">Équilibre</Text>
             <View style={styles.chartContainer}>
                 {balances.map((item, index) => (
                     <BalanceBar
@@ -113,28 +126,28 @@ export default function BalanceChart({ balances }: BalanceChartProps) {
                     />
                 ))}
             </View>
+            <View style={styles.legend} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
+                <Text style={styles.legendText}>← En retard</Text>
+                <Text style={styles.legendText}>En avance →</Text>
+            </View>
         </View>
     );
 }
 
 const styles = StyleSheet.create({
     container: {
-        backgroundColor: '#FFFFFF',
-        borderRadius: 20,
+        backgroundColor: colors.surface,
+        borderRadius: radius.xl,
         padding: 20,
-        shadowColor: '#000',
-        shadowOffset: { width: 0, height: 2 },
-        shadowOpacity: 0.04,
-        shadowRadius: 12,
-        elevation: 2,
+        paddingBottom: 14,
     },
     title: {
         fontSize: 13,
         fontWeight: '600',
-        color: '#8E8E93',
+        color: colors.secondaryLabel,
         textTransform: 'uppercase',
-        letterSpacing: 1,
-        marginBottom: 20,
+        letterSpacing: 0.6,
+        marginBottom: 16,
     },
     chartContainer: {
         gap: BAR_GAP,
@@ -145,10 +158,10 @@ const styles = StyleSheet.create({
         height: BAR_HEIGHT,
     },
     nameLabel: {
-        width: 70,
+        width: 76,
         fontSize: 14,
         fontWeight: '600',
-        color: '#1C1C1E',
+        color: colors.label,
     },
     barArea: {
         flex: 1,
@@ -158,35 +171,47 @@ const styles = StyleSheet.create({
     zeroLine: {
         position: 'absolute',
         left: '50%',
-        top: 0,
-        bottom: 0,
-        width: 1,
-        backgroundColor: '#E5E5EA',
+        top: -4,
+        bottom: -4,
+        width: StyleSheet.hairlineWidth * 2,
+        backgroundColor: colors.disabled,
     },
     bar: {
         position: 'absolute',
-        top: 4,
-        bottom: 4,
-        borderRadius: 14,
+        top: 5,
+        bottom: 5,
+        borderRadius: 6,
         minWidth: 4,
     },
     barPositive: {
-        backgroundColor: '#34C759',
+        backgroundColor: colors.positiveFill,
     },
     barNegative: {
-        backgroundColor: '#FF3B30',
+        backgroundColor: colors.negativeFill,
     },
     amountLabel: {
         width: 60,
         textAlign: 'right',
-        fontSize: 14,
+        fontSize: 15,
         fontWeight: '700',
         fontVariant: ['tabular-nums'],
     },
     amountPositive: {
-        color: '#34C759',
+        color: colors.positive,
     },
     amountNegative: {
-        color: '#FF3B30',
+        color: colors.negative,
+    },
+    legend: {
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        marginTop: 10,
+        marginLeft: 76,
+        marginRight: 60,
+        gap: 8,
+    },
+    legendText: {
+        fontSize: 12,
+        color: colors.secondaryLabel,
     },
 });

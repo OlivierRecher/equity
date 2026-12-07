@@ -4,11 +4,12 @@ import {
   Text,
   StyleSheet,
   ScrollView,
-  ActivityIndicator,
+  Pressable,
+  RefreshControl,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowRightLeft } from 'lucide-react-native';
+import { Sparkles, WifiOff } from 'lucide-react-native';
 import BottomSheet from '@gorhom/bottom-sheet';
 import { fetchGroupDashboard } from '../../src/services/api';
 import { useAuth } from '../../src/context/AuthContext';
@@ -23,29 +24,38 @@ import TaskDetailsSheet from '../../src/components/dashboard/TaskDetailsSheet';
 import GroupSettingsSheet from '../../src/components/dashboard/GroupSettingsSheet';
 import SpacePullDown from '../../src/components/dashboard/SpacePullDown';
 import { useRouter } from 'expo-router';
+import { colors, radius } from '../../src/theme';
+import { formatPoints, initial } from '../../src/utils/format';
 import type { UserBalanceDTO, CatalogItemDTO, TaskHistoryItemDTO } from '../../src/types/dashboard';
 
 
-function BalanceListItem({ item }: { item: UserBalanceDTO }) {
+function BalanceListItem({ item, isMe, isLast }: Readonly<{ item: UserBalanceDTO; isMe: boolean; isLast: boolean }>) {
   const isPositive = item.balance >= 0;
+  const generated = formatPoints(item.pointsGenerated);
+  const consumed = formatPoints(item.pointsConsumed);
+  const balance = formatPoints(item.balance, { signed: true });
 
   return (
-    <View style={styles.listItem}>
+    <View
+      style={[styles.listItem, isLast && styles.listItemLast]}
+      accessible
+      accessibilityLabel={`${item.userName}${isMe ? ' (toi)' : ''}, solde ${balance} points. Généré ${generated}, consommé ${consumed}.`}
+    >
       <View
         style={[
           styles.avatar,
-          { backgroundColor: isPositive ? '#E8F9ED' : '#FDECEB' },
+          { backgroundColor: isPositive ? colors.positiveSoft : colors.negativeSoft },
         ]}
       >
-        <Text style={styles.avatarText}>
-          {item.userName.charAt(0).toUpperCase()}
-        </Text>
+        <Text style={styles.avatarText}>{initial(item.userName)}</Text>
       </View>
       <View style={styles.listItemInfo}>
-        <Text style={styles.listItemName}>{item.userName}</Text>
+        <Text style={styles.listItemName} numberOfLines={1}>
+          {item.userName}
+          {isMe ? <Text style={styles.meTag}>  (toi)</Text> : null}
+        </Text>
         <Text style={styles.listItemDetail}>
-          Généré: {item.pointsGenerated.toFixed(1)} · Consommé:{' '}
-          {item.pointsConsumed.toFixed(1)}
+          Généré {generated} · Consommé {consumed}
         </Text>
       </View>
       <Text
@@ -54,10 +64,25 @@ function BalanceListItem({ item }: { item: UserBalanceDTO }) {
           isPositive ? styles.balancePositive : styles.balanceNegative,
         ]}
       >
-        {isPositive ? '+' : ''}
-        {item.balance.toFixed(1)}
+        {balance}
       </Text>
     </View>
+  );
+}
+
+/** Static placeholder shaped like the dashboard, shown on first load. */
+function DashboardSkeleton() {
+  return (
+    <SafeAreaView style={styles.safeArea} accessibilityLabel="Chargement du tableau de bord">
+      <View style={styles.skeletonWrap}>
+        <View style={[styles.skeletonBlock, { width: '55%', height: 34 }]} />
+        <View style={[styles.skeletonBlock, styles.skeletonCard, { height: 180 }]} />
+        <View style={[styles.skeletonBlock, styles.skeletonCard, { height: 52 }]} />
+        <View style={[styles.skeletonBlock, { width: '30%', height: 14, marginTop: 20 }]} />
+        <View style={[styles.skeletonBlock, styles.skeletonCard, { height: 72 }]} />
+        <View style={[styles.skeletonBlock, styles.skeletonCard, { height: 72 }]} />
+      </View>
+    </SafeAreaView>
   );
 }
 
@@ -81,11 +106,13 @@ export default function DashboardScreen() {
   const currentUserId = authUser?.id ?? '';
 
   // ──── Data ────────────────────────────────────────────────────
-  const { data, isLoading, error } = useQuery({
+  const { data, isLoading, error, refetch, isRefetching } = useQuery({
     queryKey: ['dashboard', groupId],
     queryFn: () => fetchGroupDashboard(groupId!),
     enabled: !!groupId,
   });
+
+  const isAdmin = data?.role === 'ADMIN';
 
   const openSettingsSheet = useCallback(() => {
     settingsSheetRef.current?.snapToIndex(0);
@@ -108,6 +135,13 @@ export default function DashboardScreen() {
 
   const openCatalogSheet = useCallback(() => {
     catalogSheetRef.current?.snapToIndex(0);
+  }, []);
+
+  // From the add sheet when the catalog is empty
+  const openCatalogFromAdd = useCallback(() => {
+    addSheetRef.current?.close();
+    setEditingCatalogItem(null);
+    setTimeout(() => catalogFormRef.current?.snapToIndex(0), 150);
   }, []);
 
   // Open form in CREATE mode
@@ -148,6 +182,7 @@ export default function DashboardScreen() {
       catalogId: task.catalogId,
       value: task.value,
       beneficiaryIds: task.beneficiaryIds,
+      doerIds: task.doerIds,
     });
     addSheetRef.current?.snapToIndex(0);
   }, []);
@@ -158,65 +193,40 @@ export default function DashboardScreen() {
   }
 
   if (isLoading) {
-    return (
-      <SafeAreaView style={styles.centered}>
-        <ActivityIndicator size="large" color="#1C1C1E" />
-        <Text style={styles.loadingText}>Chargement...</Text>
-      </SafeAreaView>
-    );
+    return <DashboardSkeleton />;
   }
 
   if (error || !data) {
     return (
       <SafeAreaView style={styles.centered}>
+        <WifiOff size={36} color={colors.tertiaryLabel} strokeWidth={2} />
+        <Text style={styles.errorTitle}>Impossible de charger l’espace</Text>
         <Text style={styles.errorText}>
-          Erreur de chargement. Vérifiez que le serveur est en marche.
+          Vérifie ta connexion internet. Si l’espace a été supprimé ou que tu en as été retiré, choisis-en un autre.
         </Text>
+        <Pressable
+          style={({ pressed }) => [styles.retryButton, pressed && styles.retryButtonPressed]}
+          onPress={() => refetch()}
+          accessibilityRole="button"
+        >
+          <Text style={styles.retryText}>Réessayer</Text>
+        </Pressable>
+        <Pressable
+          style={({ pressed }) => [styles.hubLink, pressed && styles.hubLinkPressed]}
+          onPress={() => router.replace('/hub' as any)}
+          accessibilityRole="button"
+        >
+          <Text style={styles.hubLinkText}>Voir mes espaces</Text>
+        </Pressable>
       </SafeAreaView>
     );
   }
 
-  return (
-    <SpacePullDown groupName={data.groupName ?? 'Mon espace'} isAdmin={data.role === 'ADMIN'} onSettingsPress={openSettingsSheet}>
-      <SafeAreaView style={styles.safeArea}>
-        <ScrollView
-          style={styles.scroll}
-          contentContainerStyle={styles.scrollContent}
-          showsVerticalScrollIndicator={false}
-        >
-          {/* Balance Chart */}
-          <BalanceChart balances={data.balances} />
+  const suggested = data.suggestedNextDoer;
+  const suggestedIsMe = suggested?.userId === currentUserId;
 
-          {/* Suggested Next Doer */}
-          {data.suggestedNextDoer && (
-            <View style={styles.suggestionCard}>
-              <ArrowRightLeft size={18} color="#007AFF" strokeWidth={2.5} />
-              <Text style={styles.suggestionText}>
-                Prochaine tâche suggérée pour{' '}
-                <Text style={styles.suggestionName}>
-                  {data.suggestedNextDoer.userName}
-                </Text>
-              </Text>
-            </View>
-          )}
-
-          {/* Balance Details */}
-          <Text style={styles.sectionTitle}>Soldes</Text>
-          {data.balances.map((item) => (
-            <BalanceListItem key={item.userId} item={item} />
-          ))}
-
-          {/* Activity Feed */}
-          <Text style={styles.sectionTitle}>Historique</Text>
-          <ActivityFeed history={data.history} onTaskPress={openTaskDetails} />
-        </ScrollView>
-
-        {/* Floating Control Bar */}
-        <FloatingControlBar
-          onAddPress={openAddSheet}
-          onCatalogPress={openCatalogSheet}
-        />
-
+  const sheets = (
+    <>
         {/* Bottom Sheets */}
         <AddTaskSheet
           ref={addSheetRef}
@@ -226,13 +236,14 @@ export default function DashboardScreen() {
           currentUserId={currentUserId}
           editTask={editingTask}
           onClose={closeAddSheet}
+          onCreateCatalogItem={openCatalogFromAdd}
         />
 
         <CatalogSheet
           ref={catalogSheetRef}
           catalog={data.catalog}
           groupId={groupId ?? ''}
-          isAdmin={data.role === 'ADMIN'}
+          isAdmin={isAdmin}
           onAddPress={openCatalogFormCreate}
           onItemPress={openCatalogFormEdit}
         />
@@ -248,21 +259,87 @@ export default function DashboardScreen() {
           ref={taskDetailsRef}
           groupId={groupId ?? ''}
           task={selectedTask}
+          members={data.balances}
           onClose={closeTaskDetails}
           onEdit={editTaskFromDetails}
         />
 
-        {data.role === 'ADMIN' && (
-          <GroupSettingsSheet
-            ref={settingsSheetRef}
-            groupId={groupId ?? ''}
-            groupName={data.groupName}
-            groupCode={data.groupCode}
-            members={data.members}
-            currentUserId={currentUserId}
-            onDeleted={onGroupDeleted}
-          />
-        )}
+        <GroupSettingsSheet
+          ref={settingsSheetRef}
+          groupId={groupId ?? ''}
+          groupName={data.groupName}
+          groupCode={data.groupCode}
+          members={data.members}
+          currentUserId={currentUserId}
+          isAdmin={isAdmin}
+          onDeleted={onGroupDeleted}
+        />
+    </>
+  );
+
+  return (
+    <SpacePullDown
+      groupName={data.groupName || 'Mon espace'}
+      onSettingsPress={openSettingsSheet}
+      overlay={sheets}
+    >
+      <SafeAreaView style={styles.safeArea} edges={['left', 'right']}>
+        <ScrollView
+          style={styles.scroll}
+          contentContainerStyle={styles.scrollContent}
+          showsVerticalScrollIndicator={false}
+          refreshControl={
+            <RefreshControl refreshing={isRefetching} onRefresh={refetch} tintColor={colors.tertiaryLabel} />
+          }
+        >
+          {/* Balance Chart */}
+          <BalanceChart balances={data.balances} />
+
+          {/* Suggested Next Doer */}
+          {suggested && (
+            <View style={[styles.suggestionCard, suggestedIsMe && styles.suggestionCardMe]}>
+              <Sparkles size={18} color={colors.tint} strokeWidth={2.5} />
+              <Text style={styles.suggestionText}>
+                {suggestedIsMe ? (
+                  <>
+                    <Text style={styles.suggestionName}>C’est ton tour</Text>
+                    {' — tu as le solde le plus bas.'}
+                  </>
+                ) : (
+                  <>
+                    {'Prochaine tâche : '}
+                    <Text style={styles.suggestionName}>{suggested.userName}</Text>
+                    {', solde le plus bas.'}
+                  </>
+                )}
+              </Text>
+            </View>
+          )}
+
+          {/* Balance Details */}
+          <Text style={styles.sectionTitle} accessibilityRole="header">Détail des soldes</Text>
+          <View style={styles.list}>
+            {data.balances.map((item, i) => (
+              <BalanceListItem
+                key={item.userId}
+                item={item}
+                isMe={item.userId === currentUserId}
+                isLast={i === data.balances.length - 1}
+              />
+            ))}
+          </View>
+
+          {/* Activity Feed */}
+          <Text style={styles.sectionTitle} accessibilityRole="header">Historique</Text>
+          <ActivityFeed history={data.history} onTaskPress={openTaskDetails} onAddPress={openAddSheet} />
+        </ScrollView>
+
+        {/* Floating Control Bar */}
+        <FloatingControlBar
+          onAddPress={openAddSheet}
+          onCatalogPress={openCatalogSheet}
+        />
+
       </SafeAreaView>
     </SpacePullDown>
   );
@@ -271,78 +348,136 @@ export default function DashboardScreen() {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: '#F2F2F7',
+    backgroundColor: colors.background,
   },
   scroll: {
     flex: 1,
   },
   scrollContent: {
-    padding: 24,
-    paddingTop: 8,
-    paddingBottom: 120,
+    padding: 20,
+    paddingTop: 4,
+    paddingBottom: 140,
   },
   centered: {
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
-    backgroundColor: '#F2F2F7',
-    padding: 24,
+    backgroundColor: colors.background,
+    padding: 32,
+    gap: 8,
   },
-  loadingText: {
+  errorTitle: {
     marginTop: 12,
-    fontSize: 15,
-    color: '#8E8E93',
+    fontSize: 20,
+    fontWeight: '700',
+    color: colors.label,
+    textAlign: 'center',
   },
   errorText: {
     fontSize: 15,
-    color: '#FF3B30',
+    color: colors.secondaryLabel,
     textAlign: 'center',
+    lineHeight: 21,
+  },
+  retryButton: {
+    marginTop: 16,
+    backgroundColor: colors.ink,
+    borderRadius: radius.md,
+    paddingVertical: 14,
+    paddingHorizontal: 32,
+  },
+  retryButtonPressed: {
+    backgroundColor: colors.inkPressed,
+  },
+  hubLink: {
+    minHeight: 44,
+    justifyContent: 'center',
+    paddingHorizontal: 16,
+    borderRadius: radius.md,
+  },
+  hubLinkPressed: {
+    backgroundColor: colors.surfacePressed,
+  },
+  hubLinkText: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: colors.tint,
+  },
+  retryText: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: colors.onInk,
+  },
+
+  // Skeleton
+  skeletonWrap: {
+    padding: 20,
+    paddingTop: 72,
+    gap: 12,
+  },
+  skeletonBlock: {
+    backgroundColor: colors.surfacePressed,
+    borderRadius: 8,
+  },
+  skeletonCard: {
+    width: '100%',
+    borderRadius: radius.lg,
+    backgroundColor: colors.surface,
   },
 
   // Suggestion card
   suggestionCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#EBF3FF',
-    borderRadius: 14,
+    backgroundColor: colors.tintSoft,
+    borderRadius: radius.md,
     padding: 14,
-    marginTop: 16,
+    marginTop: 12,
     gap: 10,
+  },
+  suggestionCardMe: {
+    borderWidth: 1,
+    borderColor: '#B9D4FF',
   },
   suggestionText: {
     flex: 1,
-    fontSize: 14,
-    color: '#3C3C43',
+    fontSize: 15,
+    lineHeight: 20,
+    color: '#1D3A66',
   },
   suggestionName: {
     fontWeight: '700',
-    color: '#007AFF',
+    color: '#0055CC',
   },
 
   // Section
   sectionTitle: {
     fontSize: 13,
     fontWeight: '600',
-    color: '#8E8E93',
+    color: colors.secondaryLabel,
     textTransform: 'uppercase',
-    letterSpacing: 1,
-    marginTop: 28,
-    marginBottom: 12,
+    letterSpacing: 0.6,
+    marginTop: 32,
+    marginBottom: 8,
+    marginLeft: 4,
   },
 
-  // List items
+  // List items (grouped inset list)
+  list: {
+    backgroundColor: colors.surface,
+    borderRadius: radius.lg,
+    overflow: 'hidden',
+  },
   listItem: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#FFFFFF',
-    borderRadius: 16,
-    padding: 16,
-    marginBottom: 8,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.03,
-    shadowRadius: 8,
-    elevation: 1,
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.separator,
+  },
+  listItemLast: {
+    borderBottomWidth: 0,
   },
   avatar: {
     width: 40,
@@ -355,20 +490,27 @@ const styles = StyleSheet.create({
   avatarText: {
     fontSize: 16,
     fontWeight: '700',
-    color: '#1C1C1E',
+    color: colors.label,
   },
   listItemInfo: {
     flex: 1,
+    marginRight: 8,
   },
   listItemName: {
     fontSize: 16,
     fontWeight: '600',
-    color: '#1C1C1E',
+    color: colors.label,
     marginBottom: 2,
   },
+  meTag: {
+    fontSize: 14,
+    fontWeight: '400',
+    color: colors.secondaryLabel,
+  },
   listItemDetail: {
-    fontSize: 12,
-    color: '#8E8E93',
+    fontSize: 13,
+    color: colors.secondaryLabel,
+    fontVariant: ['tabular-nums'],
   },
   listItemBalance: {
     fontSize: 17,
@@ -376,9 +518,9 @@ const styles = StyleSheet.create({
     fontVariant: ['tabular-nums'],
   },
   balancePositive: {
-    color: '#34C759',
+    color: colors.positive,
   },
   balanceNegative: {
-    color: '#FF3B30',
+    color: colors.negative,
   },
 });
