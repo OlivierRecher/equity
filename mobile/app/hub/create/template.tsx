@@ -4,19 +4,23 @@ import {
     Text,
     Pressable,
     StyleSheet,
-    ActivityIndicator,
 } from 'react-native';
+import { Home, Users, Sparkles, Check, type LucideIcon } from 'lucide-react-native';
 import { showAlert } from '../../../src/utils/dialog';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { createSpace } from '../../../src/services/api';
 import { useAuth } from '../../../src/context/AuthContext';
+import FlowLayout, { flowText } from '../../../src/components/ui/FlowLayout';
+import PrimaryButton from '../../../src/components/ui/PrimaryButton';
+import { colors, radius } from '../../../src/theme';
+import { haptics } from '../../../src/utils/haptics';
 
 type TemplateOption = 'coloc' | 'family' | 'custom';
 
-const TEMPLATES: { key: TemplateOption; emoji: string; label: string; desc: string }[] = [
-    { key: 'coloc', emoji: '🏠', label: 'Colocation', desc: 'Vaisselle, Ménage, Poubelles...' },
-    { key: 'family', emoji: '👨‍👩‍👧‍👦', label: 'Famille', desc: 'Repas, Courses, Jardinage...' },
-    { key: 'custom', emoji: '✨', label: 'Vide', desc: 'Tu ajouteras tes tâches toi-même' },
+const TEMPLATES: { key: TemplateOption; Icon: LucideIcon; label: string; desc: string }[] = [
+    { key: 'coloc', Icon: Home, label: 'Colocation', desc: 'Vaisselle, ménage, poubelles…' },
+    { key: 'family', Icon: Users, label: 'Famille', desc: 'Repas, courses, jardinage…' },
+    { key: 'custom', Icon: Sparkles, label: 'Vide', desc: 'Tu ajouteras tes tâches toi-même' },
 ];
 
 export default function CreateTemplateScreen() {
@@ -36,159 +40,131 @@ export default function CreateTemplateScreen() {
                 template: selected,
             });
             await switchGroup(result.id);
-            router.push({
+            haptics.success();
+            router.replace({
                 pathname: '/hub/create/invite',
                 params: { code: result.code, spaceName: result.name, spaceId: result.id },
             });
         } catch (e) {
-            showAlert('Erreur', (e as Error).message);
+            showAlert('Création impossible', (e as Error).message);
         } finally {
             setLoading(false);
         }
     };
 
     return (
-        <View style={styles.container}>
-            <View style={styles.content}>
-                {/* Header */}
-                <View style={styles.header}>
-                    <Pressable onPress={() => router.back()} style={styles.backButton}>
-                        <Text style={styles.backText}>← Retour</Text>
-                    </Pressable>
-                    <Text style={styles.step}>Étape 2/3</Text>
-                </View>
-
-                {/* Question */}
-                <View style={styles.body}>
-                    <Text style={styles.question}>
-                        Choisis un{'\n'}modèle
-                    </Text>
-
-                    <View style={styles.options}>
-                        {TEMPLATES.map((t) => (
-                            <Pressable
-                                key={t.key}
-                                style={[
-                                    styles.option,
-                                    selected === t.key && styles.optionSelected,
-                                ]}
-                                onPress={() => setSelected(t.key)}
-                            >
-                                <Text style={styles.optionEmoji}>{t.emoji}</Text>
-                                <View style={styles.optionInfo}>
-                                    <Text style={styles.optionLabel}>{t.label}</Text>
-                                    <Text style={styles.optionDesc}>{t.desc}</Text>
-                                </View>
-                            </Pressable>
-                        ))}
-                    </View>
-                </View>
-
-                {/* CTA */}
-                <Pressable
-                    style={({ pressed }) => [
-                        styles.button,
-                        pressed && styles.buttonPressed,
-                        (!selected || loading) && styles.buttonDisabled,
-                    ]}
+        <FlowLayout
+            onBack={() => router.back()}
+            step={{ current: 2, total: 3 }}
+            footer={
+                <PrimaryButton
+                    label="Créer l’espace"
                     onPress={handleCreate}
-                    disabled={!selected || loading}
-                >
-                    {loading ? (
-                        <ActivityIndicator color="#FFFFFF" size="small" />
-                    ) : (
-                        <Text style={styles.buttonText}>Créer l&apos;espace</Text>
-                    )}
-                </Pressable>
+                    disabled={!selected}
+                    loading={loading}
+                />
+            }
+        >
+            <Text style={flowText.question} accessibilityRole="header">
+                Par quoi{'\n'}commencer ?
+            </Text>
+            <Text style={flowText.lead}>
+                Un modèle pré-remplit le catalogue. Tu pourras tout modifier ensuite.
+            </Text>
+
+            <View style={styles.options} accessibilityRole="radiogroup">
+                {TEMPLATES.map(({ key, Icon, label, desc }) => {
+                    const isSelected = selected === key;
+                    return (
+                        <Pressable
+                            key={key}
+                            style={({ pressed }) => [
+                                styles.option,
+                                pressed && !isSelected && styles.optionPressed,
+                                isSelected && styles.optionSelected,
+                            ]}
+                            onPress={() => {
+                                haptics.selection();
+                                setSelected(key);
+                            }}
+                            accessibilityRole="radio"
+                            aria-checked={isSelected}
+                            accessibilityLabel={`${label}. ${desc}`}
+                        >
+                            <View style={[styles.optionIcon, isSelected && styles.optionIconSelected]}>
+                                <Icon size={24} color={isSelected ? colors.onInk : colors.label} strokeWidth={2} />
+                            </View>
+                            <View style={styles.optionInfo}>
+                                <Text style={styles.optionLabel}>{label}</Text>
+                                <Text style={styles.optionDesc}>{desc}</Text>
+                            </View>
+                            <View style={[styles.radio, isSelected && styles.radioSelected]}>
+                                {isSelected && <Check size={14} color={colors.onInk} strokeWidth={3.5} />}
+                            </View>
+                        </Pressable>
+                    );
+                })}
             </View>
-        </View>
+        </FlowLayout>
     );
 }
 
 const styles = StyleSheet.create({
-    container: {
-        flex: 1,
-        backgroundColor: '#FFFFFF',
-    },
-    content: {
-        flex: 1,
-        justifyContent: 'space-between',
-        paddingHorizontal: 28,
-        paddingTop: 60,
-        paddingBottom: 50,
-    },
-    header: {
-        flexDirection: 'row',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-    },
-    backButton: {
-        padding: 4,
-    },
-    backText: {
-        fontSize: 16,
-        fontWeight: '600',
-        color: '#1C1C1E',
-    },
-    step: {
-        fontSize: 14,
-        fontWeight: '600',
-        color: '#8E8E93',
-    },
-    body: {
-        gap: 32,
-    },
-    question: {
-        fontSize: 32,
-        fontWeight: '800',
-        color: '#1C1C1E',
-        letterSpacing: -0.5,
-    },
     options: {
         gap: 12,
     },
     option: {
         flexDirection: 'row',
         alignItems: 'center',
-        padding: 20,
-        borderRadius: 16,
-        backgroundColor: '#F9F9FB',
-        gap: 16,
+        padding: 16,
+        borderRadius: radius.lg,
+        backgroundColor: colors.surfaceMuted,
+        borderWidth: 2,
+        borderColor: 'transparent',
+        gap: 14,
+    },
+    optionPressed: {
+        backgroundColor: colors.surfacePressed,
     },
     optionSelected: {
-        backgroundColor: '#1C1C1E',
+        backgroundColor: colors.surface,
+        borderColor: colors.ink,
     },
-    optionEmoji: {
-        fontSize: 36,
+    optionIcon: {
+        width: 48,
+        height: 48,
+        borderRadius: 14,
+        backgroundColor: colors.surface,
+        justifyContent: 'center',
+        alignItems: 'center',
+    },
+    optionIconSelected: {
+        backgroundColor: colors.ink,
     },
     optionInfo: {
         flex: 1,
         gap: 2,
     },
     optionLabel: {
-        fontSize: 18,
+        fontSize: 17,
         fontWeight: '700',
-        color: '#1C1C1E',
+        color: colors.label,
     },
     optionDesc: {
         fontSize: 14,
-        color: '#8E8E93',
+        color: colors.secondaryLabel,
     },
-    button: {
-        backgroundColor: '#1C1C1E',
-        borderRadius: 16,
-        paddingVertical: 18,
+    radio: {
+        width: 24,
+        height: 24,
+        borderRadius: 12,
+        borderWidth: 2,
+        borderColor: colors.disabled,
+        justifyContent: 'center',
         alignItems: 'center',
     },
-    buttonPressed: {
-        opacity: 0.85,
-    },
-    buttonDisabled: {
-        backgroundColor: '#AEAEB2',
-    },
-    buttonText: {
-        fontSize: 17,
-        fontWeight: '700',
-        color: '#FFFFFF',
+    radioSelected: {
+        backgroundColor: colors.ink,
+        borderColor: colors.ink,
     },
 });

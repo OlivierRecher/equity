@@ -5,11 +5,14 @@ import {
     StyleSheet,
     Pressable,
 } from 'react-native';
-import { confirmDestructive } from '../../utils/dialog';
+import { confirmDestructive, showAlert } from '../../utils/dialog';
 import BottomSheet, { BottomSheetScrollView } from '@gorhom/bottom-sheet';
 import { Plus, ChevronRight, Trash2 } from 'lucide-react-native';
 import { useQueryClient } from '@tanstack/react-query';
 import { softDeleteCatalogItem } from '../../services/api';
+import { renderSheetBackdrop } from '../ui/SheetBackdrop';
+import { colors, radius, sheetStyles, HIT } from '../../theme';
+import { formatPoints } from '../../utils/format';
 import type { CatalogItemDTO } from '../../types/dashboard';
 
 interface CatalogSheetProps {
@@ -26,12 +29,16 @@ const CatalogSheet = forwardRef<BottomSheet, CatalogSheetProps>(
 
         const handleDelete = useCallback((item: CatalogItemDTO) => {
             confirmDestructive({
-                title: 'Supprimer la tâche',
-                message: `Supprimer « ${item.name} » du catalogue ? Les tâches existantes ne seront pas affectées.`,
-                confirmText: 'Supprimer',
+                title: `Retirer « ${item.name} » ?`,
+                message: 'Elle disparaîtra du catalogue. Les tâches déjà enregistrées et les soldes ne changent pas.',
+                confirmText: 'Retirer',
                 onConfirm: async () => {
-                    await softDeleteCatalogItem(groupId, item.id);
-                    queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+                    try {
+                        await softDeleteCatalogItem(groupId, item.id);
+                        queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+                    } catch (e) {
+                        showAlert('Suppression impossible', (e as Error).message);
+                    }
                 },
             });
         }, [groupId, queryClient]);
@@ -40,42 +47,66 @@ const CatalogSheet = forwardRef<BottomSheet, CatalogSheetProps>(
             <BottomSheet
                 ref={ref}
                 index={-1}
-                snapPoints={['50%']}
+                snapPoints={['60%', '90%']}
+                enableDynamicSizing={false}
                 enablePanDownToClose
-                backgroundStyle={styles.sheetBackground}
-                handleIndicatorStyle={styles.handleIndicator}
+                backdropComponent={renderSheetBackdrop}
+                backgroundStyle={sheetStyles.background}
+                handleIndicatorStyle={sheetStyles.handleIndicator}
             >
-                <BottomSheetScrollView contentContainerStyle={styles.list}>
-                    {catalog.map((item) => (
-                        <View key={item.id} style={styles.rowContainer}>
-                            <Pressable
-                                style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
-                                onPress={() => onItemPress(item)}
-                            >
-                                <Text style={styles.icon}>{item.icon}</Text>
-                                <Text style={styles.name}>{item.name}</Text>
-                                <Text style={styles.value}>{item.defaultValue} pts</Text>
-                                <ChevronRight size={16} color="#C7C7CC" strokeWidth={2.5} />
-                            </Pressable>
-                            {isAdmin && (
-                                <Pressable
-                                    style={styles.deleteIcon}
-                                    onPress={() => handleDelete(item)}
-                                    hitSlop={8}
-                                >
-                                    <Trash2 size={16} color="#FF3B30" strokeWidth={2.5} />
-                                </Pressable>
-                            )}
-                        </View>
-                    ))}
+                <BottomSheetScrollView contentContainerStyle={styles.content}>
+                    <Text style={styles.title} accessibilityRole="header">Catalogue</Text>
+                    <Text style={styles.subtitle}>
+                        Les tâches types de l’espace et leur valeur par défaut.
+                    </Text>
 
-                    {/* Add button at end of list */}
+                    {catalog.length > 0 && (
+                        <View style={styles.group}>
+                            {catalog.map((item, index) => (
+                                <View
+                                    key={item.id}
+                                    style={[styles.rowContainer, index < catalog.length - 1 && styles.rowDivider]}
+                                >
+                                    <Pressable
+                                        style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
+                                        onPress={() => onItemPress(item)}
+                                        accessibilityRole="button"
+                                        accessibilityLabel={`${item.name}, ${formatPoints(item.defaultValue)} points`}
+                                        accessibilityHint="Modifier"
+                                    >
+                                        <Text style={styles.icon}>{item.icon}</Text>
+                                        <Text style={styles.name} numberOfLines={1}>{item.name}</Text>
+                                        <Text style={styles.value}>{formatPoints(item.defaultValue)} pts</Text>
+                                        <ChevronRight size={18} color={colors.disabled} strokeWidth={2.5} />
+                                    </Pressable>
+                                    {isAdmin && (
+                                        <Pressable
+                                            style={({ pressed }) => [styles.deleteIcon, pressed && styles.deleteIconPressed]}
+                                            onPress={() => handleDelete(item)}
+                                            accessibilityRole="button"
+                                            accessibilityLabel={`Retirer ${item.name} du catalogue`}
+                                        >
+                                            <Trash2 size={18} color={colors.negative} strokeWidth={2.25} />
+                                        </Pressable>
+                                    )}
+                                </View>
+                            ))}
+                        </View>
+                    )}
+
+                    {catalog.length === 0 && (
+                        <Text style={styles.emptyText}>
+                            Aucune tâche pour l’instant. Ajoute les tâches récurrentes de ton foyer pour les enregistrer en un geste.
+                        </Text>
+                    )}
+
                     <Pressable
                         style={({ pressed }) => [styles.addRow, pressed && styles.addRowPressed]}
                         onPress={onAddPress}
+                        accessibilityRole="button"
                     >
-                        <Plus size={20} color="#007AFF" strokeWidth={2.5} />
-                        <Text style={styles.addRowText}>Ajouter une tâche</Text>
+                        <Plus size={20} color={colors.tint} strokeWidth={2.5} />
+                        <Text style={styles.addRowText}>Nouvelle tâche</Text>
                     </Pressable>
                 </BottomSheetScrollView>
             </BottomSheet>
@@ -87,45 +118,60 @@ CatalogSheet.displayName = 'CatalogSheet';
 export default CatalogSheet;
 
 const styles = StyleSheet.create({
-    sheetBackground: {
-        backgroundColor: '#FFFFFF',
-        borderRadius: 24,
-        shadowColor: '#000',
-        shadowOffset: { width: 0, height: -4 },
-        shadowOpacity: 0.08,
-        shadowRadius: 20,
-        elevation: 8,
+    content: {
+        paddingHorizontal: 20,
+        paddingTop: 4,
+        paddingBottom: 48,
     },
-    handleIndicator: {
-        backgroundColor: '#D1D1D6',
-        width: 36,
-        height: 4,
+    title: {
+        fontSize: 24,
+        fontWeight: '800',
+        color: colors.label,
+        letterSpacing: -0.3,
     },
-
-    list: {
-        paddingHorizontal: 24,
-        paddingBottom: 40,
-        gap: 8,
+    subtitle: {
+        fontSize: 15,
+        color: colors.secondaryLabel,
+        marginTop: 4,
+        marginBottom: 20,
+    },
+    group: {
+        backgroundColor: colors.surfaceMuted,
+        borderRadius: radius.lg,
+        overflow: 'hidden',
+        marginBottom: 12,
     },
     rowContainer: {
         flexDirection: 'row',
         alignItems: 'center',
-        gap: 8,
+    },
+    rowDivider: {
+        borderBottomWidth: StyleSheet.hairlineWidth,
+        borderBottomColor: colors.disabled,
     },
     row: {
         flex: 1,
         flexDirection: 'row',
         alignItems: 'center',
-        backgroundColor: '#F2F2F7',
-        borderRadius: 14,
-        padding: 16,
+        paddingVertical: 14,
+        paddingLeft: 16,
+        paddingRight: 10,
         gap: 12,
-    },
-    deleteIcon: {
-        padding: 8,
+        minHeight: 56,
     },
     rowPressed: {
-        backgroundColor: '#E5E5EA',
+        backgroundColor: colors.surfacePressed,
+    },
+    deleteIcon: {
+        width: HIT,
+        height: HIT,
+        marginRight: 4,
+        borderRadius: HIT / 2,
+        justifyContent: 'center',
+        alignItems: 'center',
+    },
+    deleteIconPressed: {
+        backgroundColor: colors.negativeSoft,
     },
     icon: {
         fontSize: 24,
@@ -134,32 +180,35 @@ const styles = StyleSheet.create({
         flex: 1,
         fontSize: 16,
         fontWeight: '600',
-        color: '#1C1C1E',
+        color: colors.label,
     },
     value: {
         fontSize: 15,
         fontWeight: '600',
-        color: '#8E8E93',
+        color: colors.secondaryLabel,
         fontVariant: ['tabular-nums'],
+    },
+    emptyText: {
+        fontSize: 15,
+        lineHeight: 21,
+        color: colors.secondaryLabel,
+        marginBottom: 16,
     },
     addRow: {
         flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'center',
-        backgroundColor: 'transparent',
-        borderRadius: 14,
-        padding: 16,
+        borderRadius: radius.md,
+        minHeight: 52,
         gap: 8,
-        borderWidth: 1.5,
-        borderColor: '#C7C7CC',
-        borderStyle: 'dashed',
+        backgroundColor: colors.tintSoft,
     },
     addRowPressed: {
-        backgroundColor: '#F2F2F7',
+        opacity: 0.7,
     },
     addRowText: {
-        fontSize: 15,
+        fontSize: 16,
         fontWeight: '600',
-        color: '#007AFF',
+        color: colors.tint,
     },
 });

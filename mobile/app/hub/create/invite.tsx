@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
     View,
     Text,
@@ -6,14 +6,28 @@ import {
     StyleSheet,
 } from 'react-native';
 import { useRouter, useLocalSearchParams } from 'expo-router';
+import * as Clipboard from 'expo-clipboard';
+import { Share2, Copy, Check } from 'lucide-react-native';
 import { shareText } from '../../../src/utils/dialog';
+import FlowLayout, { flowText } from '../../../src/components/ui/FlowLayout';
+import PrimaryButton from '../../../src/components/ui/PrimaryButton';
+import { colors, radius } from '../../../src/theme';
+import { haptics } from '../../../src/utils/haptics';
 
 export default function CreateInviteScreen() {
     const router = useRouter();
     const { code, spaceName } = useLocalSearchParams<{ code: string; spaceName: string; spaceId: string }>();
+    const [copied, setCopied] = useState(false);
 
     const handleShare = async () => {
-        await shareText(`Rejoins "${spaceName}" sur Equity ! Utilise le code : ${code}`);
+        await shareText(`Rejoins « ${spaceName} » sur Equity avec le code : ${code}`);
+    };
+
+    const handleCopy = async () => {
+        await Clipboard.setStringAsync(code ?? '');
+        haptics.success();
+        setCopied(true);
+        setTimeout(() => setCopied(false), 2000);
     };
 
     const handleDone = () => {
@@ -22,124 +36,77 @@ export default function CreateInviteScreen() {
     };
 
     return (
-        <View style={styles.container}>
-            <View style={styles.content}>
-                {/* Header */}
-                <View style={styles.header}>
-                    <Text style={styles.step}>Étape 3/3</Text>
-                </View>
-
-                {/* Body */}
-                <View style={styles.body}>
-                    <Text style={styles.title}>
-                        Ton espace est{'\n'}prêt ! 🎉
-                    </Text>
-                    <Text style={styles.subtitle}>
-                        Partage ce code pour inviter tes colocataires :
-                    </Text>
-
-                    <View style={styles.codeCard}>
-                        <Text style={styles.codeText}>{code}</Text>
-                    </View>
-                </View>
-
-                {/* Actions */}
-                <View style={styles.actions}>
-                    <Pressable
-                        style={({ pressed }) => [styles.shareButton, pressed && styles.buttonPressed]}
+        <FlowLayout
+            step={{ current: 3, total: 3 }}
+            footer={
+                <>
+                    <PrimaryButton
+                        label="Partager le code"
                         onPress={handleShare}
-                    >
-                        <Text style={styles.shareButtonText}>📤 Partager le code</Text>
-                    </Pressable>
+                        icon={<Share2 size={20} color={colors.onInk} strokeWidth={2.25} />}
+                    />
+                    <PrimaryButton label="Aller à l’espace" onPress={handleDone} variant="secondary" />
+                </>
+            }
+        >
+            <Text style={flowText.question} accessibilityRole="header">
+                {spaceName ? `« ${spaceName} »\nest prêt !` : 'Ton espace\nest prêt !'}
+            </Text>
+            <Text style={flowText.lead}>
+                Partage ce code à tes colocataires ou ta famille pour qu’ils rejoignent l’espace.
+            </Text>
 
-                    <Pressable
-                        style={({ pressed }) => [styles.doneButton, pressed && styles.buttonPressed]}
-                        onPress={handleDone}
-                    >
-                        <Text style={styles.doneButtonText}>Aller au dashboard</Text>
-                    </Pressable>
+            <Pressable
+                style={({ pressed }) => [styles.codeCard, pressed && styles.codeCardPressed]}
+                onPress={handleCopy}
+                accessibilityRole="button"
+                accessibilityLabel={`Code d’invitation ${(code ?? '').split('').join(' ')}. ${copied ? 'Copié' : 'Toucher pour copier'}`}
+            >
+                <Text style={styles.codeText} selectable>{code}</Text>
+                <View style={styles.copyHint}>
+                    {copied ? (
+                        <Check size={16} color={colors.positive} strokeWidth={2.75} />
+                    ) : (
+                        <Copy size={16} color={colors.secondaryLabel} strokeWidth={2.25} />
+                    )}
+                    <Text style={[styles.copyHintText, copied && styles.copyHintTextDone]}>
+                        {copied ? 'Copié' : 'Toucher pour copier'}
+                    </Text>
                 </View>
-            </View>
-        </View>
+            </Pressable>
+        </FlowLayout>
     );
 }
 
 const styles = StyleSheet.create({
-    container: {
-        flex: 1,
-        backgroundColor: '#FFFFFF',
-    },
-    content: {
-        flex: 1,
-        justifyContent: 'space-between',
-        paddingHorizontal: 28,
-        paddingTop: 60,
-        paddingBottom: 50,
-    },
-    header: {
-        alignItems: 'flex-end',
-    },
-    step: {
-        fontSize: 14,
-        fontWeight: '600',
-        color: '#8E8E93',
-    },
-    body: {
-        alignItems: 'center',
-        gap: 16,
-    },
-    title: {
-        fontSize: 32,
-        fontWeight: '800',
-        color: '#1C1C1E',
-        letterSpacing: -0.5,
-        textAlign: 'center',
-    },
-    subtitle: {
-        fontSize: 16,
-        color: '#8E8E93',
-        textAlign: 'center',
-    },
     codeCard: {
-        backgroundColor: '#F9F9FB',
-        borderRadius: 20,
+        backgroundColor: colors.surfaceMuted,
+        borderRadius: radius.xl,
         paddingVertical: 28,
-        paddingHorizontal: 44,
-        marginTop: 8,
+        alignItems: 'center',
+        gap: 12,
+    },
+    codeCardPressed: {
+        backgroundColor: colors.surfacePressed,
     },
     codeText: {
         fontSize: 40,
-        fontWeight: '900',
-        color: '#1C1C1E',
+        fontWeight: '800',
+        color: colors.label,
         letterSpacing: 8,
-        textAlign: 'center',
+        fontVariant: ['tabular-nums'],
     },
-    actions: {
-        gap: 12,
-    },
-    shareButton: {
-        backgroundColor: '#1C1C1E',
-        borderRadius: 16,
-        paddingVertical: 18,
+    copyHint: {
+        flexDirection: 'row',
         alignItems: 'center',
+        gap: 6,
     },
-    shareButtonText: {
-        fontSize: 17,
-        fontWeight: '700',
-        color: '#FFFFFF',
+    copyHintText: {
+        fontSize: 14,
+        fontWeight: '500',
+        color: colors.secondaryLabel,
     },
-    doneButton: {
-        backgroundColor: '#F9F9FB',
-        borderRadius: 16,
-        paddingVertical: 18,
-        alignItems: 'center',
-    },
-    doneButtonText: {
-        fontSize: 17,
-        fontWeight: '600',
-        color: '#1C1C1E',
-    },
-    buttonPressed: {
-        opacity: 0.85,
+    copyHintTextDone: {
+        color: colors.positive,
     },
 });

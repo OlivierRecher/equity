@@ -7,7 +7,7 @@ import {
     Dimensions,
     ActivityIndicator,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, {
     useSharedValue,
     useAnimatedStyle,
@@ -17,13 +17,16 @@ import Animated, {
 } from 'react-native-reanimated';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ChevronDown, Settings } from 'lucide-react-native';
+import { ChevronDown, Plus, Settings } from 'lucide-react-native';
 import { useRouter } from 'expo-router';
 import { fetchUserSpaces } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
 import type { SpaceDTO } from '../../types/dashboard';
 import type BottomSheet from '@gorhom/bottom-sheet';
 import ProfileSheet from '../ProfileSheet';
+import SpaceCard from '../ui/SpaceCard';
+import { colors, radius, HIT } from '../../theme';
+import { initial } from '../../utils/format';
 
 const SCREEN_HEIGHT = Dimensions.get('window').height;
 const PULL_THRESHOLD = 80;
@@ -33,17 +36,19 @@ const SNAP_BACK_SPRING = { damping: 22, stiffness: 200, mass: 0.7 };
 interface SpacePullDownProps {
     children: React.ReactNode;
     groupName: string;
-    isAdmin?: boolean;
     onSettingsPress?: () => void;
+    /** Bottom sheets: rendered over the whole dashboard, header included */
+    overlay?: React.ReactNode;
 }
 
-export default function SpacePullDown({ children, groupName, isAdmin, onSettingsPress }: Readonly<SpacePullDownProps>) {
+export default function SpacePullDown({ children, groupName, onSettingsPress, overlay }: Readonly<SpacePullDownProps>) {
     const translateY = useSharedValue(0);
     const startY = useSharedValue(0);
     const router = useRouter();
     const queryClient = useQueryClient();
     const { user, switchGroup, groupId } = useAuth();
     const profileSheetRef = React.useRef<BottomSheet>(null);
+    const insets = useSafeAreaInsets();
 
     const { data: spaces, isLoading } = useQuery({
         queryKey: ['userSpaces'],
@@ -115,60 +120,54 @@ export default function SpacePullDown({ children, groupName, isAdmin, onSettings
     return (
         <View style={styles.container}>
             {/* ── Background: Hub preview (same style as real hub) ───── */}
-            <SafeAreaView style={styles.hubPreview}>
+            <SafeAreaView style={styles.hubPreview} edges={['top', 'left', 'right']}>
                 <View style={styles.hubContent}>
                     <View style={styles.hubHeader}>
                         <Text style={styles.hubTitle}>
                             Mes espaces
                         </Text>
-                        <Pressable onPress={() => profileSheetRef.current?.snapToIndex(0)} style={styles.avatarButton}>
+                        <Pressable
+                            onPress={() => profileSheetRef.current?.snapToIndex(0)}
+                            style={styles.avatarButton}
+                            accessibilityRole="button"
+                            accessibilityLabel="Mon profil"
+                        >
                             <View style={styles.avatarCircle}>
-                                <Text style={styles.avatarInitial}>
-                                    {user?.name?.charAt(0).toUpperCase() ?? '?'}
-                                </Text>
+                                <Text style={styles.avatarInitial}>{initial(user?.name)}</Text>
                             </View>
                         </Pressable>
                     </View>
 
                     {isLoading ? (
                         <View style={styles.hubLoading}>
-                            <ActivityIndicator size="small" color="#1C1C1E" />
+                            <ActivityIndicator size="small" color={colors.label} />
                         </View>
                     ) : (
                         <View style={styles.hubList}>
                             {(spaces ?? []).map((space) => (
-                                <Pressable
+                                <SpaceCard
                                     key={space.id}
-                                    style={styles.hubCard}
+                                    space={space}
+                                    isCurrent={space.id === groupId}
                                     onPress={() => handleSelectGroup(space)}
-                                >
-                                    <View style={styles.hubCardHeader}>
-                                        <Text style={styles.hubCardName}>{space.name}</Text>
-                                        <View style={styles.roleBadge}>
-                                            <Text style={styles.roleBadgeText}>
-                                                {space.role === 'ADMIN' ? 'Admin' : 'Membre'}
-                                            </Text>
-                                        </View>
-                                    </View>
-                                    <Text style={styles.hubCardMeta}>
-                                        {space.memberCount} membre{space.memberCount > 1 ? 's' : ''}
-                                    </Text>
-                                </Pressable>
+                                />
                             ))}
                         </View>
                     )}
                 </View>
 
                 {/* Actions — fixed at bottom */}
-                <View style={styles.hubActions}>
+                <View style={[styles.hubActions, { paddingBottom: Math.max(insets.bottom, 16) + 8 }]}>
                     <Pressable
                         style={({ pressed }) => [
                             styles.primaryButton,
                             pressed && styles.buttonPressed,
                         ]}
                         onPress={() => router.replace('/hub/create/name' as any)}
+                        accessibilityRole="button"
                     >
-                        <Text style={styles.primaryButtonText}>+ Nouvel espace</Text>
+                        <Plus size={20} color={colors.onInk} strokeWidth={2.75} />
+                        <Text style={styles.primaryButtonText}>Nouvel espace</Text>
                     </Pressable>
 
                     <Pressable
@@ -176,7 +175,8 @@ export default function SpacePullDown({ children, groupName, isAdmin, onSettings
                             styles.secondaryButton,
                             pressed && styles.buttonPressed,
                         ]}
-                        onPress={navigateToHub}
+                        onPress={() => router.replace('/hub/join' as any)}
+                        accessibilityRole="button"
                     >
                         <Text style={styles.secondaryButtonText}>Rejoindre via un code</Text>
                     </Pressable>
@@ -190,18 +190,29 @@ export default function SpacePullDown({ children, groupName, isAdmin, onSettings
                 {/* Draggable header zone */}
                 <GestureDetector gesture={panGesture}>
                     <Animated.View>
-                        <View style={styles.headerTap}>
-                            <Pressable style={styles.headerLeft} onPress={toggleOverlay}>
+                        <View style={[styles.headerTap, { paddingTop: insets.top + 8 }]}>
+                            <Pressable
+                                style={styles.headerLeft}
+                                onPress={toggleOverlay}
+                                accessibilityRole="button"
+                                accessibilityLabel={`${groupName}. Changer d’espace`}
+                                accessibilityHint="Ouvre la liste de tes espaces"
+                            >
                                 <Text style={styles.groupNameHeader} numberOfLines={1}>
                                     {groupName}
                                 </Text>
-                                <Animated.View style={chevronStyle}>
-                                    <ChevronDown size={20} color="#8E8E93" strokeWidth={2.5} />
+                                <Animated.View style={[styles.chevron, chevronStyle]}>
+                                    <ChevronDown size={24} color={colors.secondaryLabel} strokeWidth={3} />
                                 </Animated.View>
                             </Pressable>
-                            {isAdmin && onSettingsPress && (
-                                <Pressable onPress={onSettingsPress} hitSlop={10} style={styles.headerSettingsIcon}>
-                                    <Settings size={22} color="#8E8E93" strokeWidth={2.5} />
+                            {onSettingsPress && (
+                                <Pressable
+                                    onPress={onSettingsPress}
+                                    style={({ pressed }) => [styles.headerSettingsIcon, pressed && styles.iconPressed]}
+                                    accessibilityRole="button"
+                                    accessibilityLabel="Réglages de l’espace"
+                                >
+                                    <Settings size={22} color={colors.secondaryLabel} strokeWidth={2.25} />
                                 </Pressable>
                             )}
                         </View>
@@ -210,6 +221,12 @@ export default function SpacePullDown({ children, groupName, isAdmin, onSettings
 
                 {/* Dashboard content */}
                 {children}
+
+                {overlay ? (
+                    <View style={StyleSheet.absoluteFill} pointerEvents="box-none">
+                        {overlay}
+                    </View>
+                ) : null}
             </Animated.View>
         </View>
     );
@@ -218,119 +235,96 @@ export default function SpacePullDown({ children, groupName, isAdmin, onSettings
 const styles = StyleSheet.create({
     container: {
         flex: 1,
-        backgroundColor: '#FFFFFF',
+        backgroundColor: colors.surface,
     },
     // ── Hub preview (behind dashboard) ──
     hubPreview: {
         ...StyleSheet.absoluteFillObject,
-        backgroundColor: '#FFFFFF',
+        backgroundColor: colors.surface,
     },
     hubContent: {
         flex: 1,
-        paddingHorizontal: 28,
+        paddingHorizontal: 20,
         paddingTop: 16,
     },
     hubHeader: {
         flexDirection: 'row',
         justifyContent: 'space-between',
         alignItems: 'center',
-        marginBottom: 32,
+        marginBottom: 24,
     },
     hubTitle: {
-        fontSize: 32,
+        fontSize: 34,
         fontWeight: '800',
-        color: '#1C1C1E',
+        color: colors.label,
         letterSpacing: -0.5,
         flex: 1,
     },
     avatarButton: {
+        width: HIT,
+        height: HIT,
+        justifyContent: 'center',
+        alignItems: 'center',
     },
     avatarCircle: {
         width: 40,
         height: 40,
         borderRadius: 20,
-        backgroundColor: '#1C1C1E',
+        backgroundColor: colors.ink,
         justifyContent: 'center',
         alignItems: 'center',
     },
     avatarInitial: {
         fontSize: 17,
         fontWeight: '700',
-        color: '#FFFFFF',
+        color: colors.onInk,
     },
     hubLoading: {
         paddingVertical: 40,
         alignItems: 'center',
     },
     hubList: {
-        gap: 16,
-    },
-    hubCard: {
-        backgroundColor: '#F9F9FB',
-        borderRadius: 16,
-        padding: 20,
-    },
-    hubCardHeader: {
-        flexDirection: 'row',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-        marginBottom: 6,
-    },
-    hubCardName: {
-        fontSize: 18,
-        fontWeight: '700',
-        color: '#1C1C1E',
-        flex: 1,
-    },
-    roleBadge: {
-        backgroundColor: '#E5E5EA',
-        borderRadius: 8,
-        paddingHorizontal: 10,
-        paddingVertical: 4,
-    },
-    roleBadgeText: {
-        fontSize: 12,
-        fontWeight: '600',
-        color: '#636366',
-    },
-    hubCardMeta: {
-        fontSize: 14,
-        color: '#8E8E93',
+        gap: 12,
     },
     hubActions: {
         gap: 12,
-        paddingHorizontal: 28,
-        paddingBottom: 40,
+        paddingHorizontal: 20,
     },
     primaryButton: {
-        backgroundColor: '#1C1C1E',
-        borderRadius: 16,
-        paddingVertical: 18,
+        flexDirection: 'row',
+        gap: 8,
+        backgroundColor: colors.ink,
+        borderRadius: radius.lg,
+        paddingVertical: 17,
         alignItems: 'center',
+        justifyContent: 'center',
     },
     primaryButtonText: {
         fontSize: 17,
         fontWeight: '700',
-        color: '#FFFFFF',
+        color: colors.onInk,
     },
     secondaryButton: {
-        backgroundColor: '#F9F9FB',
-        borderRadius: 16,
-        paddingVertical: 18,
+        backgroundColor: colors.surfaceMuted,
+        borderRadius: radius.lg,
+        paddingVertical: 17,
         alignItems: 'center',
     },
     secondaryButtonText: {
         fontSize: 17,
         fontWeight: '600',
-        color: '#1C1C1E',
+        color: colors.label,
     },
     buttonPressed: {
         opacity: 0.85,
     },
+    iconPressed: {
+        opacity: 0.5,
+    },
     // ── Foreground dashboard ──
     dashboard: {
         flex: 1,
-        backgroundColor: '#F2F2F7',
+        backgroundColor: colors.background,
         overflow: 'hidden',
         shadowColor: '#000',
         shadowOffset: { width: 0, height: -2 },
@@ -342,24 +336,36 @@ const styles = StyleSheet.create({
         flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'space-between',
-        paddingHorizontal: 24,
-        paddingTop: 56,
-        paddingBottom: 12,
+        paddingHorizontal: 20,
+        paddingBottom: 8,
     },
     headerLeft: {
         flexDirection: 'row',
         alignItems: 'center',
-        gap: 6,
-        flex: 1,
+        gap: 4,
+        flexShrink: 1,
+        minHeight: HIT,
+    },
+    // The chevron belongs to the title, not to the toolbar: no container, so it
+    // never reads as a sibling of the settings disc. marginTop puts it on the
+    // title's optical centre (the line box carries descender space).
+    chevron: {
+        marginTop: 3,
     },
     headerSettingsIcon: {
-        padding: 4,
-        marginLeft: 12,
+        width: HIT,
+        height: HIT,
+        borderRadius: HIT / 2,
+        justifyContent: 'center',
+        alignItems: 'center',
+        backgroundColor: colors.surface,
+        marginLeft: 16,
     },
     groupNameHeader: {
-        fontSize: 28,
+        fontSize: 30,
         fontWeight: '800',
-        color: '#1C1C1E',
+        color: colors.label,
+        letterSpacing: -0.4,
         flexShrink: 1,
     },
 });

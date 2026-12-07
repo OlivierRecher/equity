@@ -1,17 +1,18 @@
-import React, { forwardRef, useCallback, useMemo, useState, useEffect, useImperativeHandle, useRef } from 'react';
+import React, { forwardRef, useCallback, useMemo, useState, useEffect } from 'react';
 import {
     View,
     Text,
     StyleSheet,
     Pressable,
-    TextInput,
     ActivityIndicator,
-    Keyboard,
-    Modal,
 } from 'react-native';
 import BottomSheet, { BottomSheetScrollView } from '@gorhom/bottom-sheet';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { createCatalogItem, updateCatalogItem } from '../../services/api';
+import { renderSheetBackdrop } from '../ui/SheetBackdrop';
+import SheetTextInput from '../ui/SheetTextInput';
+import { colors, radius, sheetStyles, sheetKeyboardProps, HIT } from '../../theme';
+import { haptics } from '../../utils/haptics';
 import type { CatalogItemDTO } from '../../types/dashboard';
 import { Minus, Plus } from 'lucide-react-native';
 
@@ -20,6 +21,10 @@ const ICON_OPTIONS = [
     '🧹', '🗑️', '🍽️', '🛒', '🧽', '🍳', '🌿', '🧺', '🚿', '🐕',
     '🧼', '🛏️', '🪣', '🚗', '📦', '✂️', '🧲', '💡', '🔧', '🪴',
 ];
+
+const STEP = 5;
+const MIN_POINTS = 5;
+const MAX_POINTS = 995;
 
 interface CatalogFormSheetProps {
     groupId: string;
@@ -47,189 +52,196 @@ const CatalogFormSheet = forwardRef<BottomSheet, CatalogFormSheetProps>(
             } else {
                 setName('');
                 setPoints(10);
-                setIcon(ICON_OPTIONS[Math.floor(Math.random() * ICON_OPTIONS.length)]);
+                setIcon(ICON_OPTIONS[0]);
             }
             setShowIconPicker(false);
         }, [editItem]);
 
-        const SNAP_DEFAULT = 0;
-        const SNAP_KEYBOARD = 1;
+        const snapPoints = useMemo(() => ['75%', '95%'], []);
 
-        const snapPoints = useMemo(() => ['70%', '60%', '95%'], []);
-
-        // Internal ref to call snapToIndex on focus while forwarding the external ref
-        const internalRef = useRef<BottomSheet>(null);
-        useImperativeHandle(ref, () => internalRef.current as BottomSheet);
-
-        // Listen to native keyboard events to expand/collapse the sheet
-        useEffect(() => {
-            const showSub = Keyboard.addListener('keyboardWillShow', () => {
-                internalRef.current?.snapToIndex(SNAP_KEYBOARD);
-            });
-            const hideSub = Keyboard.addListener('keyboardWillHide', () => {
-                internalRef.current?.snapToIndex(SNAP_DEFAULT);
-            });
-            return () => {
-                showSub.remove();
-                hideSub.remove();
-            };
-        }, []);
+        const onSuccess = () => {
+            haptics.success();
+            queryClient.invalidateQueries({ queryKey: ['dashboard', groupId] });
+            onClose();
+        };
 
         const createMutation = useMutation({
             mutationFn: () =>
                 createCatalogItem(groupId, { name: name.trim(), defaultValue: points, icon }),
-            onSuccess: () => {
-                queryClient.invalidateQueries({ queryKey: ['dashboard', groupId] });
-                onClose();
-            },
+            onSuccess,
         });
 
         const updateMutation = useMutation({
             mutationFn: () => {
-                if (!editItem) throw new Error('No item to update');
+                if (!editItem) throw new Error('Aucune tâche à modifier');
                 return updateCatalogItem(groupId, editItem.id, {
                     name: name.trim(),
                     defaultValue: points,
                     icon,
                 });
             },
-            onSuccess: () => {
-                queryClient.invalidateQueries({ queryKey: ['dashboard', groupId] });
-                onClose();
-            },
+            onSuccess,
         });
 
         const mutation = isEditMode ? updateMutation : createMutation;
         const canSubmit = name.trim().length > 0 && points > 0 && !mutation.isPending;
 
-        const incrementPoints = useCallback(() => setPoints((p) => p + 5), []);
-        const decrementPoints = useCallback(() => setPoints((p) => Math.max(5, p - 5)), []);
+        const incrementPoints = useCallback(() => {
+            haptics.selection();
+            setPoints((p) => Math.min(MAX_POINTS, p + STEP));
+        }, []);
+        const decrementPoints = useCallback(() => {
+            haptics.selection();
+            setPoints((p) => Math.max(MIN_POINTS, p - STEP));
+        }, []);
 
         const selectIcon = useCallback((emoji: string) => {
+            haptics.selection();
             setIcon(emoji);
             setShowIconPicker(false);
         }, []);
 
         return (
-            <>
-                <BottomSheet
-                    ref={internalRef}
-                    index={-1}
-                    snapPoints={snapPoints}
-                    enablePanDownToClose
-                    backgroundStyle={styles.sheetBackground}
-                    handleIndicatorStyle={styles.handleIndicator}
-                >
-                    <BottomSheetScrollView contentContainerStyle={styles.content}>
-                        {/* Title */}
-                        <Text style={styles.title}>
-                            {isEditMode ? 'Modifier la tâche' : 'Nouvelle tâche'}
-                        </Text>
+            <BottomSheet
+                ref={ref}
+                index={-1}
+                snapPoints={snapPoints}
+                enableDynamicSizing={false}
+                enablePanDownToClose
+                {...sheetKeyboardProps}
+                backdropComponent={renderSheetBackdrop}
+                backgroundStyle={sheetStyles.background}
+                handleIndicatorStyle={sheetStyles.handleIndicator}
+            >
+                <BottomSheetScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+                    {/* Title */}
+                    <Text style={styles.title} accessibilityRole="header">
+                        {isEditMode ? 'Modifier la tâche' : 'Nouvelle tâche'}
+                    </Text>
 
-                        {/* Name row: emoji button + text input */}
-                        <Text style={styles.label}>Nom</Text>
-                        <View style={styles.nameRow}>
-                            <Pressable
-                                style={({ pressed }) => [
-                                    styles.iconButton,
-                                    pressed && styles.iconButtonPressed,
-                                ]}
-                                onPress={() => setShowIconPicker(true)}
-                            >
-                                <Text style={styles.iconButtonEmoji}>{icon}</Text>
-                            </Pressable>
-                            <TextInput
-                                style={styles.nameInput}
-                                value={name}
-                                onChangeText={setName}
-                                placeholder="Ex: Jardinage"
-                                placeholderTextColor="#C7C7CC"
-                                autoCapitalize="sentences"
-                            />
-                        </View>
-
-                        {/* Points Stepper */}
-                        <Text style={styles.label}>Points</Text>
-                        <View style={styles.stepperContainer}>
-                            <Pressable
-                                style={({ pressed }) => [styles.stepperButton, pressed && styles.stepperPressed]}
-                                onPress={decrementPoints}
-                            >
-                                <Minus size={20} color="#1C1C1E" strokeWidth={3} />
-                            </Pressable>
-
-                            <View style={styles.stepperValue}>
-                                <Text style={styles.stepperValueText}>{points}</Text>
-                                <Text style={styles.stepperSuffix}>pts</Text>
-                            </View>
-
-                            <Pressable
-                                style={({ pressed }) => [styles.stepperButton, pressed && styles.stepperPressed]}
-                                onPress={incrementPoints}
-                            >
-                                <Plus size={20} color="#1C1C1E" strokeWidth={3} />
-                            </Pressable>
-                        </View>
-
-                        {/* Submit Button */}
+                    {/* Name row: emoji button + text input */}
+                    <Text style={styles.label} nativeID="catalog-name-label">Nom</Text>
+                    <View style={styles.nameRow}>
                         <Pressable
-                            style={[
-                                styles.submitButton,
-                                isEditMode && styles.submitButtonEdit,
-                                !canSubmit && styles.submitButtonDisabled,
+                            style={({ pressed }) => [
+                                styles.iconButton,
+                                (pressed || showIconPicker) && styles.iconButtonActive,
                             ]}
-                            onPress={() => mutation.mutate()}
-                            disabled={!canSubmit}
+                            onPress={() => setShowIconPicker((v) => !v)}
+                            accessibilityRole="button"
+                            accessibilityLabel={`Icône ${icon}. Changer l’icône`}
+                            aria-expanded={showIconPicker}
                         >
-                            {mutation.isPending ? (
-                                <ActivityIndicator color="#FFF" size="small" />
-                            ) : (
-                                <Text style={styles.submitText}>Enregistrer</Text>
-                            )}
+                            <Text style={styles.iconButtonEmoji}>{icon}</Text>
+                        </Pressable>
+                        <SheetTextInput
+                            style={styles.nameInput}
+                            value={name}
+                            onChangeText={setName}
+                            placeholder="Ex. Jardinage"
+                            placeholderTextColor={colors.placeholder}
+                            autoCapitalize="sentences"
+                            returnKeyType="done"
+                            maxLength={40}
+                            accessibilityLabelledBy="catalog-name-label"
+                            accessibilityLabel="Nom de la tâche"
+                        />
+                    </View>
+
+                    {/* Inline icon picker */}
+                    {showIconPicker && (
+                        <View style={styles.pickerGrid} accessibilityRole="radiogroup" accessibilityLabel="Choisir une icône">
+                            {ICON_OPTIONS.map((emoji) => {
+                                const isSelected = icon === emoji;
+                                return (
+                                    <Pressable
+                                        key={emoji}
+                                        style={({ pressed }) => [
+                                            styles.pickerItem,
+                                            pressed && styles.pickerItemPressed,
+                                            isSelected && styles.pickerItemSelected,
+                                        ]}
+                                        onPress={() => selectIcon(emoji)}
+                                        accessibilityRole="radio"
+                                        aria-checked={isSelected}
+                                        accessibilityLabel={emoji}
+                                    >
+                                        <Text style={styles.pickerEmoji}>{emoji}</Text>
+                                    </Pressable>
+                                );
+                            })}
+                        </View>
+                    )}
+
+                    {/* Points Stepper */}
+                    <Text style={styles.label}>Valeur</Text>
+                    <View
+                        style={styles.stepperContainer}
+                        accessible
+                        accessibilityRole="adjustable"
+                        accessibilityLabel="Points"
+                        accessibilityValue={{ text: `${points} points` }}
+                        accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
+                        onAccessibilityAction={(e) => {
+                            if (e.nativeEvent.actionName === 'increment') incrementPoints();
+                            if (e.nativeEvent.actionName === 'decrement') decrementPoints();
+                        }}
+                    >
+                        <Pressable
+                            style={({ pressed }) => [styles.stepperButton, pressed && styles.stepperPressed]}
+                            onPress={decrementPoints}
+                            disabled={points <= MIN_POINTS}
+                            accessibilityLabel="Moins 5 points"
+                        >
+                            <Minus size={22} color={points <= MIN_POINTS ? colors.disabled : colors.label} strokeWidth={2.75} />
                         </Pressable>
 
-                        {mutation.isError && (
-                            <Text style={styles.errorText}>
-                                Erreur : {mutation.error?.message ?? 'Réessayez'}
+                        <View style={styles.stepperValue}>
+                            <Text style={styles.stepperValueText}>{points}</Text>
+                            <Text style={styles.stepperSuffix}>pts</Text>
+                        </View>
+
+                        <Pressable
+                            style={({ pressed }) => [styles.stepperButton, pressed && styles.stepperPressed]}
+                            onPress={incrementPoints}
+                            disabled={points >= MAX_POINTS}
+                            accessibilityLabel="Plus 5 points"
+                        >
+                            <Plus size={22} color={points >= MAX_POINTS ? colors.disabled : colors.label} strokeWidth={2.75} />
+                        </Pressable>
+                    </View>
+                    <Text style={styles.helper}>
+                        Plus une tâche est longue ou pénible, plus elle vaut de points.
+                    </Text>
+
+                    {/* Submit Button */}
+                    <Pressable
+                        style={({ pressed }) => [
+                            styles.submitButton,
+                            pressed && canSubmit && styles.submitButtonPressed,
+                            !canSubmit && styles.submitButtonDisabled,
+                        ]}
+                        onPress={() => mutation.mutate()}
+                        disabled={!canSubmit}
+                        accessibilityRole="button"
+                        aria-disabled={!canSubmit} aria-busy={mutation.isPending}
+                    >
+                        {mutation.isPending ? (
+                            <ActivityIndicator color={colors.onInk} size="small" />
+                        ) : (
+                            <Text style={[styles.submitText, !canSubmit && styles.submitTextDisabled]}>
+                                {isEditMode ? 'Enregistrer' : 'Ajouter au catalogue'}
                             </Text>
                         )}
-                    </BottomSheetScrollView>
-                </BottomSheet>
-
-                {/* Emoji Picker Modal */}
-                <Modal
-                    visible={showIconPicker}
-                    transparent
-                    animationType="fade"
-                    onRequestClose={() => setShowIconPicker(false)}
-                >
-                    <Pressable
-                        style={styles.modalOverlay}
-                        onPress={() => setShowIconPicker(false)}
-                    >
-                        <Pressable style={styles.pickerCard}>
-                            <Text style={styles.pickerTitle}>Choisir une icône</Text>
-                            <View style={styles.pickerGrid}>
-                                {ICON_OPTIONS.map((emoji) => {
-                                    const isSelected = icon === emoji;
-                                    return (
-                                        <Pressable
-                                            key={emoji}
-                                            style={[
-                                                styles.pickerItem,
-                                                isSelected && styles.pickerItemSelected,
-                                            ]}
-                                            onPress={() => selectIcon(emoji)}
-                                        >
-                                            <Text style={styles.pickerEmoji}>{emoji}</Text>
-                                        </Pressable>
-                                    );
-                                })}
-                            </View>
-                        </Pressable>
                     </Pressable>
-                </Modal>
-            </>
+
+                    {mutation.isError && (
+                        <Text style={styles.errorText} accessibilityLiveRegion="polite">
+                            {mutation.error?.message || 'Une erreur est survenue. Réessaie.'}
+                        </Text>
+                    )}
+                </BottomSheetScrollView>
+            </BottomSheet>
         );
     },
 );
@@ -238,39 +250,26 @@ CatalogFormSheet.displayName = 'CatalogFormSheet';
 export default CatalogFormSheet;
 
 const styles = StyleSheet.create({
-    sheetBackground: {
-        backgroundColor: '#FFFFFF',
-        borderRadius: 24,
-        shadowColor: '#000',
-        shadowOffset: { width: 0, height: -4 },
-        shadowOpacity: 0.08,
-        shadowRadius: 20,
-        elevation: 8,
-    },
-    handleIndicator: {
-        backgroundColor: '#D1D1D6',
-        width: 36,
-        height: 4,
-    },
     content: {
-        padding: 24,
-        paddingTop: 8,
-        paddingBottom: 40,
+        padding: 20,
+        paddingTop: 4,
+        paddingBottom: 48,
     },
     title: {
-        fontSize: 22,
-        fontWeight: '700',
-        color: '#1C1C1E',
-        marginBottom: 28,
+        fontSize: 24,
+        fontWeight: '800',
+        color: colors.label,
+        letterSpacing: -0.3,
+        marginBottom: 24,
     },
 
     // Labels
     label: {
         fontSize: 13,
         fontWeight: '600',
-        color: '#8E8E93',
+        color: colors.secondaryLabel,
         textTransform: 'uppercase',
-        letterSpacing: 1,
+        letterSpacing: 0.6,
         marginBottom: 10,
     },
 
@@ -279,53 +278,87 @@ const styles = StyleSheet.create({
         flexDirection: 'row',
         alignItems: 'center',
         gap: 12,
-        marginBottom: 24,
+        marginBottom: 12,
     },
     iconButton: {
-        width: 52,
-        height: 52,
-        borderRadius: 16,
-        backgroundColor: '#F2F2F7',
+        width: 54,
+        height: 54,
+        borderRadius: radius.md,
+        backgroundColor: colors.surfaceMuted,
         justifyContent: 'center',
         alignItems: 'center',
         borderWidth: 2,
-        borderColor: '#E5E5EA',
+        borderColor: 'transparent',
     },
-    iconButtonPressed: {
-        backgroundColor: '#E5E5EA',
-        borderColor: '#007AFF',
+    iconButtonActive: {
+        borderColor: colors.tint,
+        backgroundColor: colors.tintSoft,
     },
     iconButtonEmoji: {
         fontSize: 26,
     },
     nameInput: {
         flex: 1,
-        backgroundColor: '#F2F2F7',
-        borderRadius: 14,
-        padding: 16,
+        backgroundColor: colors.surfaceMuted,
+        borderRadius: radius.md,
+        paddingHorizontal: 16,
+        height: 54,
         fontSize: 17,
         fontWeight: '500',
-        color: '#1C1C1E',
+        color: colors.label,
+    },
+
+    // Picker
+    pickerGrid: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        gap: 8,
+        padding: 12,
+        backgroundColor: colors.surfaceMuted,
+        borderRadius: radius.lg,
+        marginBottom: 12,
+    },
+    pickerItem: {
+        width: HIT + 4,
+        height: HIT + 4,
+        borderRadius: 12,
+        backgroundColor: colors.surface,
+        justifyContent: 'center',
+        alignItems: 'center',
+        borderWidth: 2,
+        borderColor: 'transparent',
+    },
+    pickerItemPressed: {
+        backgroundColor: colors.surfacePressed,
+    },
+    pickerItemSelected: {
+        backgroundColor: colors.tintSoft,
+        borderColor: colors.tint,
+    },
+    pickerEmoji: {
+        fontSize: 24,
     },
 
     // Stepper
     stepperContainer: {
         flexDirection: 'row',
         alignItems: 'center',
-        justifyContent: 'center',
-        gap: 20,
-        marginBottom: 32,
+        justifyContent: 'space-between',
+        backgroundColor: colors.surfaceMuted,
+        borderRadius: radius.lg,
+        padding: 8,
+        marginTop: 12,
     },
     stepperButton: {
-        width: 48,
-        height: 48,
-        borderRadius: 24,
-        backgroundColor: '#F2F2F7',
+        width: 52,
+        height: 52,
+        borderRadius: 26,
+        backgroundColor: colors.surface,
         justifyContent: 'center',
         alignItems: 'center',
     },
     stepperPressed: {
-        backgroundColor: '#E5E5EA',
+        backgroundColor: colors.surfacePressed,
     },
     stepperValue: {
         flexDirection: 'row',
@@ -335,86 +368,48 @@ const styles = StyleSheet.create({
     stepperValueText: {
         fontSize: 40,
         fontWeight: '800',
-        color: '#1C1C1E',
+        color: colors.label,
         fontVariant: ['tabular-nums'],
     },
     stepperSuffix: {
         fontSize: 16,
         fontWeight: '600',
-        color: '#8E8E93',
+        color: colors.secondaryLabel,
+    },
+    helper: {
+        fontSize: 13,
+        color: colors.secondaryLabel,
+        marginTop: 8,
+        marginBottom: 32,
+        marginLeft: 4,
     },
 
     // Submit
     submitButton: {
-        backgroundColor: '#1C1C1E',
-        borderRadius: 14,
-        padding: 16,
+        backgroundColor: colors.ink,
+        borderRadius: radius.md,
+        minHeight: 52,
+        justifyContent: 'center',
         alignItems: 'center',
     },
-    submitButtonEdit: {
-        backgroundColor: '#34C759',
+    submitButtonPressed: {
+        backgroundColor: colors.inkPressed,
     },
     submitButtonDisabled: {
-        backgroundColor: '#D1D1D6',
+        backgroundColor: colors.surfacePressed,
     },
     submitText: {
-        fontSize: 16,
-        fontWeight: '700',
-        color: '#FFFFFF',
-    },
-    errorText: {
-        fontSize: 13,
-        color: '#FF3B30',
-        textAlign: 'center',
-        marginTop: 12,
-    },
-
-    // Emoji picker modal
-    modalOverlay: {
-        flex: 1,
-        backgroundColor: 'rgba(0,0,0,0.4)',
-        justifyContent: 'center',
-        alignItems: 'center',
-    },
-    pickerCard: {
-        backgroundColor: '#FFFFFF',
-        borderRadius: 24,
-        padding: 24,
-        width: 300,
-        shadowColor: '#000',
-        shadowOffset: { width: 0, height: 8 },
-        shadowOpacity: 0.15,
-        shadowRadius: 24,
-        elevation: 12,
-    },
-    pickerTitle: {
         fontSize: 17,
         fontWeight: '700',
-        color: '#1C1C1E',
+        color: colors.onInk,
+    },
+    submitTextDisabled: {
+        color: colors.tertiaryLabel,
+    },
+    errorText: {
+        fontSize: 14,
+        color: colors.negative,
         textAlign: 'center',
-        marginBottom: 20,
-    },
-    pickerGrid: {
-        flexDirection: 'row',
-        flexWrap: 'wrap',
-        justifyContent: 'center',
-        gap: 10,
-    },
-    pickerItem: {
-        width: 48,
-        height: 48,
-        borderRadius: 14,
-        backgroundColor: '#F2F2F7',
-        justifyContent: 'center',
-        alignItems: 'center',
-        borderWidth: 2,
-        borderColor: 'transparent',
-    },
-    pickerItemSelected: {
-        backgroundColor: '#E8F0FE',
-        borderColor: '#007AFF',
-    },
-    pickerEmoji: {
-        fontSize: 24,
+        marginTop: 12,
     },
 });

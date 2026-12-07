@@ -1,7 +1,11 @@
 import React, { forwardRef, useState, useCallback, useEffect } from 'react';
-import { View, Text, TextInput, Pressable, StyleSheet, ActivityIndicator } from 'react-native';
+import { View, Text, Pressable, StyleSheet, ActivityIndicator } from 'react-native';
 import { confirmDestructive } from '../utils/dialog';
 import BottomSheet, { BottomSheetScrollView } from '@gorhom/bottom-sheet';
+import { renderSheetBackdrop } from './ui/SheetBackdrop';
+import SheetTextInput from './ui/SheetTextInput';
+import { colors, radius, sheetStyles, sheetKeyboardProps } from '../theme';
+import { initial } from '../utils/format';
 import { useAuth } from '../context/AuthContext';
 
 const ProfileSheet = forwardRef<BottomSheet>(
@@ -71,11 +75,16 @@ const ProfileSheet = forwardRef<BottomSheet>(
             }
         }, [name, email, currentPassword, newPassword, confirmPassword, user, updateProfile]);
 
+        const isDirty =
+            name.trim() !== (user?.name ?? '') ||
+            email.trim().toLowerCase() !== (user?.email ?? '') ||
+            newPassword.length > 0;
+
         const handleLogout = useCallback(() => {
             confirmDestructive({
-                title: 'Déconnexion',
-                message: 'Es-tu sûr de vouloir te déconnecter ?',
-                confirmText: 'Déconnexion',
+                title: 'Se déconnecter ?',
+                message: 'Tu devras saisir ton email et ton mot de passe pour revenir.',
+                confirmText: 'Se déconnecter',
                 onConfirm: logout,
             });
         }, [logout]);
@@ -84,45 +93,55 @@ const ProfileSheet = forwardRef<BottomSheet>(
             <BottomSheet
                 ref={ref}
                 index={-1}
-                snapPoints={['75%']}
+                snapPoints={['85%', '95%']}
+                enableDynamicSizing={false}
                 enablePanDownToClose
-                backgroundStyle={styles.sheetBackground}
-                handleIndicatorStyle={styles.handleIndicator}
+                {...sheetKeyboardProps}
+                backdropComponent={renderSheetBackdrop}
+                backgroundStyle={sheetStyles.background}
+                handleIndicatorStyle={sheetStyles.handleIndicator}
             >
-                <BottomSheetScrollView contentContainerStyle={styles.content}>
-                    {/* Avatar */}
-                    <View style={styles.avatarCircle}>
-                        <Text style={styles.avatarInitial}>
-                            {user?.name?.charAt(0).toUpperCase() ?? '?'}
-                        </Text>
+                <BottomSheetScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+                    {/* Identity */}
+                    <View style={styles.identity}>
+                        <View style={styles.avatarCircle}>
+                            <Text style={styles.avatarInitial}>{initial(user?.name)}</Text>
+                        </View>
+                        <Text style={styles.identityName} accessibilityRole="header">{user?.name}</Text>
+                        <Text style={styles.identityEmail}>{user?.email}</Text>
                     </View>
 
                     {/* Name */}
                     <View style={styles.inputGroup}>
                         <Text style={styles.inputLabel}>Nom</Text>
-                        <TextInput
+                        <SheetTextInput
                             style={styles.input}
                             value={name}
                             onChangeText={setName}
                             placeholder="Ton nom"
-                            placeholderTextColor="#C7C7CC"
+                            placeholderTextColor={colors.placeholder}
                             autoCapitalize="words"
                             autoCorrect={false}
+                            textContentType="name"
+                            accessibilityLabel="Nom"
                         />
                     </View>
 
                     {/* Email */}
                     <View style={styles.inputGroup}>
                         <Text style={styles.inputLabel}>Email</Text>
-                        <TextInput
+                        <SheetTextInput
                             style={styles.input}
                             value={email}
                             onChangeText={setEmail}
                             placeholder="ton@email.com"
-                            placeholderTextColor="#C7C7CC"
+                            placeholderTextColor={colors.placeholder}
                             keyboardType="email-address"
                             autoCapitalize="none"
                             autoCorrect={false}
+                            textContentType="emailAddress"
+                            autoComplete="email"
+                            accessibilityLabel="Email"
                         />
                     </View>
 
@@ -132,54 +151,66 @@ const ProfileSheet = forwardRef<BottomSheet>(
 
                     <View style={styles.inputGroup}>
                         <Text style={styles.inputLabel}>Mot de passe actuel</Text>
-                        <TextInput
+                        <SheetTextInput
                             style={styles.input}
                             value={currentPassword}
                             onChangeText={setCurrentPassword}
                             placeholder="••••••••"
-                            placeholderTextColor="#C7C7CC"
+                            placeholderTextColor={colors.placeholder}
                             secureTextEntry
+                            textContentType="password"
+                            autoComplete="current-password"
+                            accessibilityLabel="Mot de passe actuel"
                         />
                     </View>
 
                     <View style={styles.inputGroup}>
                         <Text style={styles.inputLabel}>Nouveau mot de passe</Text>
-                        <TextInput
+                        <SheetTextInput
                             style={styles.input}
                             value={newPassword}
                             onChangeText={setNewPassword}
-                            placeholder="••••••••"
-                            placeholderTextColor="#C7C7CC"
+                            placeholder="8 car., 1 majuscule, 1 chiffre"
+                            placeholderTextColor={colors.placeholder}
                             secureTextEntry
+                            textContentType="newPassword"
+                            autoComplete="new-password"
+                            accessibilityLabel="Nouveau mot de passe"
                         />
                     </View>
 
                     <View style={styles.inputGroup}>
-                        <Text style={styles.inputLabel}>Confirmer</Text>
-                        <TextInput
+                        <Text style={styles.inputLabel}>Confirmer le nouveau</Text>
+                        <SheetTextInput
                             style={styles.input}
                             value={confirmPassword}
                             onChangeText={setConfirmPassword}
                             placeholder="••••••••"
-                            placeholderTextColor="#C7C7CC"
+                            placeholderTextColor={colors.placeholder}
                             secureTextEntry
+                            textContentType="newPassword"
+                            accessibilityLabel="Confirmer le nouveau mot de passe"
                         />
                     </View>
 
                     {/* Feedback */}
-                    {error ? <Text style={styles.errorText}>{error}</Text> : null}
-                    {success ? <Text style={styles.successText}>{success}</Text> : null}
+                    {error ? <Text style={styles.errorText} accessibilityLiveRegion="polite">{error}</Text> : null}
+                    {success ? <Text style={styles.successText} accessibilityLiveRegion="polite">{success}</Text> : null}
 
                     {/* Save button */}
                     <Pressable
-                        style={({ pressed }) => [styles.saveButton, pressed && styles.buttonPressed, saving && styles.buttonDisabled]}
+                        style={({ pressed }) => [styles.saveButton, pressed && styles.buttonPressed, (saving || !isDirty) && styles.buttonDisabled]}
                         onPress={handleSaveProfile}
-                        disabled={saving}
+                        disabled={saving || !isDirty}
+                        accessibilityRole="button"
+                        aria-disabled={saving || !isDirty} aria-busy={saving}
                     >
                         {saving ? (
-                            <ActivityIndicator color="#FFFFFF" size="small" />
+                            <ActivityIndicator color={colors.onInk} size="small" />
                         ) : (
-                            <Text style={styles.saveButtonText}>Enregistrer</Text>
+                            <Text style={[styles.saveButtonText, !isDirty && styles.saveButtonTextDisabled]}>
+                                Enregistrer les modifications
+                            </Text>
                         )}
                     </Pressable>
 
@@ -187,6 +218,7 @@ const ProfileSheet = forwardRef<BottomSheet>(
                     <Pressable
                         style={({ pressed }) => [styles.logoutButton, pressed && styles.logoutPressed]}
                         onPress={handleLogout}
+                        accessibilityRole="button"
                     >
                         <Text style={styles.logoutText}>Se déconnecter</Text>
                     </Pressable>
@@ -200,40 +232,39 @@ ProfileSheet.displayName = 'ProfileSheet';
 export default ProfileSheet;
 
 const styles = StyleSheet.create({
-    sheetBackground: {
-        backgroundColor: '#FFFFFF',
-        borderRadius: 24,
-        shadowColor: '#000',
-        shadowOffset: { width: 0, height: -4 },
-        shadowOpacity: 0.08,
-        shadowRadius: 20,
-        elevation: 8,
-    },
-    handleIndicator: {
-        backgroundColor: '#D1D1D6',
-        width: 36,
-        height: 4,
-    },
     content: {
-        paddingHorizontal: 24,
-        paddingTop: 8,
-        paddingBottom: 40,
+        paddingHorizontal: 20,
+        paddingTop: 4,
+        paddingBottom: 48,
         gap: 16,
+    },
+    identity: {
+        alignItems: 'center',
+        gap: 2,
+        marginBottom: 8,
     },
     avatarCircle: {
         width: 64,
         height: 64,
         borderRadius: 32,
-        backgroundColor: '#1C1C1E',
+        backgroundColor: colors.ink,
         justifyContent: 'center',
         alignItems: 'center',
-        alignSelf: 'center',
-        marginBottom: 8,
+        marginBottom: 10,
     },
     avatarInitial: {
         fontSize: 28,
         fontWeight: '700',
-        color: '#FFFFFF',
+        color: colors.onInk,
+    },
+    identityName: {
+        fontSize: 20,
+        fontWeight: '700',
+        color: colors.label,
+    },
+    identityEmail: {
+        fontSize: 15,
+        color: colors.secondaryLabel,
     },
     inputGroup: {
         gap: 6,
@@ -241,68 +272,75 @@ const styles = StyleSheet.create({
     inputLabel: {
         fontSize: 13,
         fontWeight: '600',
-        color: '#8E8E93',
+        color: colors.secondaryLabel,
         textTransform: 'uppercase',
-        letterSpacing: 1,
+        letterSpacing: 0.6,
+        marginLeft: 4,
     },
     input: {
         fontSize: 17,
         fontWeight: '400',
-        color: '#1C1C1E',
-        backgroundColor: '#F9F9FB',
-        borderRadius: 12,
-        paddingVertical: 12,
+        color: colors.label,
+        backgroundColor: colors.surfaceMuted,
+        borderRadius: radius.md,
+        height: 50,
         paddingHorizontal: 14,
     },
     separator: {
-        height: 1,
-        backgroundColor: '#E5E5EA',
-        marginVertical: 4,
+        height: StyleSheet.hairlineWidth,
+        backgroundColor: colors.disabled,
+        marginVertical: 8,
     },
     sectionTitle: {
-        fontSize: 15,
+        fontSize: 17,
         fontWeight: '700',
-        color: '#1C1C1E',
+        color: colors.label,
     },
     errorText: {
         fontSize: 14,
-        color: '#FF3B30',
+        color: colors.negative,
         textAlign: 'center',
     },
     successText: {
         fontSize: 14,
-        color: '#34C759',
+        color: colors.positive,
         textAlign: 'center',
     },
     saveButton: {
-        backgroundColor: '#1C1C1E',
-        borderRadius: 14,
-        paddingVertical: 16,
+        backgroundColor: colors.ink,
+        borderRadius: radius.md,
+        minHeight: 52,
+        justifyContent: 'center',
         alignItems: 'center',
+        marginTop: 4,
     },
     saveButtonText: {
         fontSize: 17,
         fontWeight: '700',
-        color: '#FFFFFF',
+        color: colors.onInk,
+    },
+    saveButtonTextDisabled: {
+        color: colors.tertiaryLabel,
     },
     buttonPressed: {
         opacity: 0.85,
     },
     buttonDisabled: {
-        backgroundColor: '#AEAEB2',
+        backgroundColor: colors.surfacePressed,
     },
     logoutButton: {
-        backgroundColor: '#FFF0F0',
-        borderRadius: 14,
-        paddingVertical: 14,
+        backgroundColor: colors.negativeSoft,
+        borderRadius: radius.md,
+        minHeight: 52,
+        justifyContent: 'center',
         alignItems: 'center',
     },
     logoutPressed: {
-        backgroundColor: '#FFE0E0',
+        backgroundColor: colors.negativeSoftPressed,
     },
     logoutText: {
-        fontSize: 16,
+        fontSize: 17,
         fontWeight: '600',
-        color: '#FF3B30',
+        color: colors.negative,
     },
 });

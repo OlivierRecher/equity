@@ -6,9 +6,19 @@ import {
     Pressable,
     ActivityIndicator,
 } from 'react-native';
-import BottomSheet, { BottomSheetScrollView } from '@gorhom/bottom-sheet';
+import BottomSheet, {
+    BottomSheetScrollView,
+    BottomSheetFooter,
+    type BottomSheetFooterProps,
+} from '@gorhom/bottom-sheet';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { Check, Plus } from 'lucide-react-native';
 import { createTask, updateTask } from '../../services/api';
+import { renderSheetBackdrop } from '../ui/SheetBackdrop';
+import { colors, radius, sheetStyles } from '../../theme';
+import { formatPoints, initial } from '../../utils/format';
+import { haptics } from '../../utils/haptics';
 import type { UserBalanceDTO, CatalogItemDTO } from '../../types/dashboard';
 
 interface SelectedTask {
@@ -33,62 +43,93 @@ interface AddTaskSheetProps {
     currentUserId: string;
     editTask?: EditTaskData | null;
     onClose: () => void;
+    /** Called when the catalog is empty and the user wants to create a task type */
+    onCreateCatalogItem?: () => void;
+}
+
+interface MemberChipProps {
+    member: UserBalanceDTO;
+    active: boolean;
+    isMe: boolean;
+    onPress: () => void;
+    a11yLabel: string;
+}
+
+function MemberChip({ member, active, isMe, onPress, a11yLabel }: Readonly<MemberChipProps>) {
+    return (
+        <Pressable
+            style={({ pressed }) => [styles.memberChip, pressed && styles.memberChipPressed]}
+            onPress={onPress}
+            accessibilityRole="checkbox"
+            aria-checked={active}
+            accessibilityLabel={a11yLabel}
+            hitSlop={4}
+        >
+            <View style={[styles.memberAvatar, !active && styles.memberAvatarOff]}>
+                <Text style={[styles.memberAvatarText, !active && styles.memberAvatarTextOff]}>
+                    {initial(member.userName)}
+                </Text>
+                {active && (
+                    <View style={styles.memberCheck}>
+                        <Check size={11} color={colors.onInk} strokeWidth={3.5} />
+                    </View>
+                )}
+            </View>
+            <Text style={[styles.memberName, !active && styles.memberNameOff]} numberOfLines={1}>
+                {isMe ? 'Moi' : member.userName}
+            </Text>
+        </Pressable>
+    );
 }
 
 const AddTaskSheet = forwardRef<BottomSheet, AddTaskSheetProps>(
-    ({ groupId, members, catalog, currentUserId, editTask, onClose }, ref) => {
+    ({ groupId, members, catalog, currentUserId, editTask, onClose, onCreateCatalogItem }, ref) => {
         const queryClient = useQueryClient();
+        const insets = useSafeAreaInsets();
 
         const [selectedTask, setSelectedTask] = useState<SelectedTask | null>(null);
         const [excludedIds, setExcludedIds] = useState<Set<string>>(new Set());
         const [selectedDoerIds, setSelectedDoerIds] = useState<Set<string>>(new Set([currentUserId]));
 
-        const snapPoints = useMemo(() => ['85%'], []);
+        const snapPoints = useMemo(() => ['88%'], []);
 
         const isEditing = !!editTask;
 
-        // Pre-fill form when editTask changes
+        const resetForm = useCallback(() => {
+            setSelectedTask(null);
+            setExcludedIds(new Set());
+            setSelectedDoerIds(new Set([currentUserId]));
+        }, [currentUserId]);
+
+        // Pre-fill form when editTask changes; reset when leaving edit mode
         useEffect(() => {
-            if (editTask) {
-                const catalogItem = catalog.find((c) => c.id === editTask.catalogId);
-                if (catalogItem) {
-                    setSelectedTask({
-                        id: catalogItem.id,
-                        icon: catalogItem.icon,
-                        label: catalogItem.name,
-                        value: editTask.value,
-                    });
-                } else {
-                    setSelectedTask(null);
-                }
-
-                // Pre-fill excluded members based on beneficiaryIds
-                if (editTask.beneficiaryIds) {
-                    const allMemberIds = new Set(members.map((m) => m.userId));
-                    const beneficiarySet = new Set(editTask.beneficiaryIds);
-                    const excluded = new Set<string>();
-                    for (const id of allMemberIds) {
-                        if (!beneficiarySet.has(id)) {
-                            excluded.add(id);
-                        }
-                    }
-                    setExcludedIds(excluded);
-                } else {
-                    setExcludedIds(new Set());
-                }
-
-                // Pre-fill doers
-                if (editTask.doerIds) {
-                    setSelectedDoerIds(new Set(editTask.doerIds));
-                } else {
-                    setSelectedDoerIds(new Set([currentUserId]));
-                }
+            if (!editTask) {
+                resetForm();
+                return;
             }
-        }, [editTask, catalog, members, currentUserId]);
+            const catalogItem = catalog.find((c) => c.id === editTask.catalogId);
+            setSelectedTask(
+                catalogItem
+                    ? { id: catalogItem.id, icon: catalogItem.icon, label: catalogItem.name, value: editTask.value }
+                    : null,
+            );
+
+            // Pre-fill excluded members based on beneficiaryIds
+            if (editTask.beneficiaryIds) {
+                const beneficiarySet = new Set(editTask.beneficiaryIds);
+                setExcludedIds(new Set(members.map((m) => m.userId).filter((id) => !beneficiarySet.has(id))));
+            } else {
+                setExcludedIds(new Set());
+            }
+
+            // Pre-fill doers
+            setSelectedDoerIds(new Set(editTask.doerIds?.length ? editTask.doerIds : [currentUserId]));
+            // eslint-disable-next-line react-hooks/exhaustive-deps
+        }, [editTask]);
 
         const mutation = useMutation({
             mutationFn: async () => {
-                if (!selectedTask) throw new Error('No task selected');
+                if (!selectedTask) throw new Error('Choisis une tâche');
 
                 const beneficiaryIds = members
                     .map((m) => m.userId)
@@ -108,167 +149,188 @@ const AddTaskSheet = forwardRef<BottomSheet, AddTaskSheetProps>(
                 }
             },
             onSuccess: () => {
+                haptics.success();
                 queryClient.invalidateQueries({ queryKey: ['dashboard', groupId] });
-                setSelectedTask(null);
-                setExcludedIds(new Set());
-                setSelectedDoerIds(new Set([currentUserId]));
+                resetForm();
                 onClose();
             },
         });
 
-        const toggleMember = useCallback((userId: string) => {
-            setExcludedIds((prev) => {
+        const toggleIn = (setter: React.Dispatch<React.SetStateAction<Set<string>>>) => (userId: string) => {
+            haptics.selection();
+            setter((prev) => {
                 const next = new Set(prev);
-                if (next.has(userId)) {
-                    next.delete(userId);
-                } else {
-                    next.add(userId);
-                }
+                if (next.has(userId)) next.delete(userId);
+                else next.add(userId);
                 return next;
             });
-        }, []);
+        };
+        const toggleMember = toggleIn(setExcludedIds);
+        const toggleDoer = toggleIn(setSelectedDoerIds);
 
-        const toggleDoer = useCallback((userId: string) => {
-            setSelectedDoerIds((prev) => {
-                const next = new Set(prev);
-                if (next.has(userId)) {
-                    next.delete(userId);
-                } else {
-                    next.add(userId);
-                }
-                return next;
-            });
-        }, []);
+        const selectTask = (item: CatalogItemDTO) => {
+            haptics.selection();
+            setSelectedTask({ id: item.id, icon: item.icon, label: item.name, value: item.defaultValue });
+        };
 
         const activeBeneficiaryCount = members.length - excludedIds.size;
         const canSubmit = selectedTask !== null && activeBeneficiaryCount >= 1 && selectedDoerIds.size >= 1 && !mutation.isPending;
+
+        let submitHint = '';
+        if (!selectedTask) submitHint = 'Choisis une tâche';
+        else if (selectedDoerIds.size === 0) submitHint = 'Choisis au moins une personne qui l’a faite';
+        else if (activeBeneficiaryCount === 0) submitHint = 'Au moins une personne doit en profiter';
+
+        const shareText =
+            selectedTask && activeBeneficiaryCount > 0
+                ? `Partagé entre ${activeBeneficiaryCount} personne${activeBeneficiaryCount > 1 ? 's' : ''} · ${formatPoints(selectedTask.value / activeBeneficiaryCount)} pts chacun`
+                : 'Touche une personne absente pour l’exclure';
+
+        const submitLabel = `${isEditing ? 'Enregistrer' : 'Valider'}${selectedTask ? ` · ${formatPoints(selectedTask.value)} pts` : ''}`;
+
+        const renderFooter = useCallback(
+            (props: BottomSheetFooterProps) => (
+                <BottomSheetFooter {...props} bottomInset={0}>
+                    <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 16) }]}>
+                        {mutation.isError ? (
+                            <Text style={styles.errorText} accessibilityLiveRegion="polite">
+                                {mutation.error?.message || 'Une erreur est survenue. Réessaie.'}
+                            </Text>
+                        ) : submitHint && catalog.length > 0 ? (
+                            <Text style={styles.footerHint}>{submitHint}</Text>
+                        ) : null}
+                        <Pressable
+                            style={({ pressed }) => [
+                                styles.submitButton,
+                                pressed && canSubmit && styles.submitButtonPressed,
+                                !canSubmit && styles.submitButtonDisabled,
+                            ]}
+                            onPress={() => mutation.mutate()}
+                            disabled={!canSubmit}
+                            accessibilityRole="button"
+                            aria-disabled={!canSubmit} aria-busy={mutation.isPending}
+                        >
+                            {mutation.isPending ? (
+                                <ActivityIndicator color={colors.onInk} size="small" />
+                            ) : (
+                                <Text style={[styles.submitText, !canSubmit && styles.submitTextDisabled]}>
+                                    {submitLabel}
+                                </Text>
+                            )}
+                        </Pressable>
+                    </View>
+                </BottomSheetFooter>
+            ),
+            [insets.bottom, mutation, submitHint, catalog.length, canSubmit, submitLabel],
+        );
 
         return (
             <BottomSheet
                 ref={ref}
                 index={-1}
                 snapPoints={snapPoints}
+                enableDynamicSizing={false}
                 enablePanDownToClose
-                backgroundStyle={styles.sheetBackground}
-                handleIndicatorStyle={styles.handleIndicator}
+                onClose={onClose}
+                backdropComponent={renderSheetBackdrop}
+                footerComponent={renderFooter}
+                backgroundStyle={sheetStyles.background}
+                handleIndicatorStyle={sheetStyles.handleIndicator}
+                accessibilityLabel={isEditing ? 'Modifier la tâche' : 'Ajouter une tâche'}
             >
                 <BottomSheetScrollView contentContainerStyle={styles.content}>
                     {/* Title */}
-                    <Text style={styles.title}>
-                        {isEditing ? 'Modifier la tâche' : 'Ajouter une tâche'}
+                    <Text style={styles.title} accessibilityRole="header">
+                        {isEditing ? 'Modifier la tâche' : 'Qu’as-tu fait ?'}
                     </Text>
 
                     {/* Task Grid */}
-                    <Text style={styles.sectionLabel}>Quelle tâche ?</Text>
-                    <View style={styles.taskGrid}>
-                        {catalog.map((item) => {
-                            const isSelected = selectedTask?.id === item.id;
-                            return (
+                    <Text style={styles.sectionLabel}>Tâche</Text>
+                    {catalog.length === 0 ? (
+                        <View style={styles.emptyCatalog}>
+                            <Text style={styles.emptyCatalogText}>
+                                Ton catalogue est vide. Crée d’abord une tâche type (ex. Vaisselle, 10 pts).
+                            </Text>
+                            {onCreateCatalogItem && (
                                 <Pressable
-                                    key={item.id}
-                                    style={[styles.taskCard, isSelected && styles.taskCardSelected]}
-                                    onPress={() =>
-                                        setSelectedTask({
-                                            id: item.id,
-                                            icon: item.icon,
-                                            label: item.name,
-                                            value: item.defaultValue,
-                                        })
-                                    }
+                                    style={({ pressed }) => [styles.emptyCatalogButton, pressed && styles.emptyCatalogButtonPressed]}
+                                    onPress={onCreateCatalogItem}
+                                    accessibilityRole="button"
                                 >
-                                    <Text style={styles.taskEmoji}>{item.icon}</Text>
-                                    <Text style={[styles.taskLabel, isSelected && styles.taskLabelSelected]}>
-                                        {item.name}
-                                    </Text>
-                                    <Text style={[styles.taskValue, isSelected && styles.taskValueSelected]}>
-                                        {item.defaultValue} pts
-                                    </Text>
+                                    <Plus size={18} color={colors.tint} strokeWidth={2.75} />
+                                    <Text style={styles.emptyCatalogButtonText}>Créer une tâche</Text>
                                 </Pressable>
-                            );
-                        })}
-                    </View>
+                            )}
+                        </View>
+                    ) : (
+                        <View style={styles.taskGrid}>
+                            {catalog.map((item) => {
+                                const isSelected = selectedTask?.id === item.id;
+                                return (
+                                    <Pressable
+                                        key={item.id}
+                                        style={({ pressed }) => [
+                                            styles.taskCard,
+                                            pressed && !isSelected && styles.taskCardPressed,
+                                            isSelected && styles.taskCardSelected,
+                                        ]}
+                                        onPress={() => selectTask(item)}
+                                        accessibilityRole="radio"
+                                        aria-checked={isSelected}
+                                        accessibilityLabel={`${item.name}, ${formatPoints(item.defaultValue)} points`}
+                                    >
+                                        <Text style={styles.taskEmoji}>{item.icon}</Text>
+                                        <Text
+                                            style={[styles.taskLabel, isSelected && styles.taskLabelSelected]}
+                                            numberOfLines={2}
+                                        >
+                                            {item.name}
+                                        </Text>
+                                        <Text style={[styles.taskValue, isSelected && styles.taskValueSelected]}>
+                                            {formatPoints(item.defaultValue)} pts
+                                        </Text>
+                                    </Pressable>
+                                );
+                            })}
+                        </View>
+                    )}
 
                     {/* Doers */}
-                    <Text style={styles.sectionLabel}>Fait par ?</Text>
-                    <Text style={styles.sectionHint}>Sélectionne le(s) réalisateur(s)</Text>
+                    <Text style={styles.sectionLabel}>Faite par</Text>
                     <View style={styles.membersRow}>
                         {members.map((member) => {
-                            const isSelected = selectedDoerIds.has(member.userId);
+                            const active = selectedDoerIds.has(member.userId);
                             return (
-                                <Pressable
+                                <MemberChip
                                     key={`doer-${member.userId}`}
-                                    style={[styles.memberChip, !isSelected && styles.memberChipExcluded]}
+                                    member={member}
+                                    active={active}
+                                    isMe={member.userId === currentUserId}
                                     onPress={() => toggleDoer(member.userId)}
-                                >
-                                    <View
-                                        style={[
-                                            styles.memberAvatar,
-                                            !isSelected && styles.memberAvatarExcluded,
-                                        ]}
-                                    >
-                                        <Text style={styles.memberAvatarText}>
-                                            {member.userName.charAt(0).toUpperCase()}
-                                        </Text>
-                                    </View>
-                                    <Text style={[styles.memberName, !isSelected && styles.memberNameExcluded]}>
-                                        {member.userName}
-                                    </Text>
-                                </Pressable>
+                                    a11yLabel={`${member.userName} a fait la tâche`}
+                                />
                             );
                         })}
                     </View>
 
                     {/* Members (Beneficiaries) */}
-                    <Text style={styles.sectionLabel}>Pour qui ?</Text>
-                    <Text style={styles.sectionHint}>Touche pour exclure un absent</Text>
+                    <Text style={styles.sectionLabel}>Pour qui</Text>
+                    <Text style={styles.sectionHint}>{shareText}</Text>
                     <View style={styles.membersRow}>
                         {members.map((member) => {
-                            const isExcluded = excludedIds.has(member.userId);
+                            const active = !excludedIds.has(member.userId);
                             return (
-                                <Pressable
+                                <MemberChip
                                     key={member.userId}
-                                    style={[styles.memberChip, isExcluded && styles.memberChipExcluded]}
+                                    member={member}
+                                    active={active}
+                                    isMe={member.userId === currentUserId}
                                     onPress={() => toggleMember(member.userId)}
-                                >
-                                    <View
-                                        style={[
-                                            styles.memberAvatar,
-                                            isExcluded && styles.memberAvatarExcluded,
-                                        ]}
-                                    >
-                                        <Text style={styles.memberAvatarText}>
-                                            {member.userName.charAt(0).toUpperCase()}
-                                        </Text>
-                                    </View>
-                                    <Text style={[styles.memberName, isExcluded && styles.memberNameExcluded]}>
-                                        {member.userName}
-                                    </Text>
-                                </Pressable>
+                                    a11yLabel={`${member.userName} en profite`}
+                                />
                             );
                         })}
                     </View>
-
-                    {/* Submit */}
-                    <Pressable
-                        style={[styles.submitButton, !canSubmit && styles.submitButtonDisabled]}
-                        onPress={() => mutation.mutate()}
-                        disabled={!canSubmit}
-                    >
-                        {mutation.isPending ? (
-                            <ActivityIndicator color="#FFFFFF" size="small" />
-                        ) : (
-                            <Text style={styles.submitText}>
-                                {isEditing ? 'Modifier' : 'Valider'}
-                                {selectedTask ? ` · ${selectedTask.value} pts` : ''}
-                            </Text>
-                        )}
-                    </Pressable>
-
-                    {mutation.isError && (
-                        <Text style={styles.errorText}>
-                            Erreur : {mutation.error?.message ?? 'Réessayez'}
-                        </Text>
-                    )}
                 </BottomSheetScrollView>
             </BottomSheet>
         );
@@ -279,150 +341,214 @@ AddTaskSheet.displayName = 'AddTaskSheet';
 export default AddTaskSheet;
 
 const styles = StyleSheet.create({
-    sheetBackground: {
-        backgroundColor: '#FFFFFF',
-        borderRadius: 24,
-        shadowColor: '#000',
-        shadowOffset: { width: 0, height: -4 },
-        shadowOpacity: 0.08,
-        shadowRadius: 20,
-        elevation: 8,
-    },
-    handleIndicator: {
-        backgroundColor: '#D1D1D6',
-        width: 36,
-        height: 4,
-    },
     content: {
-        padding: 24,
-        paddingTop: 8,
+        padding: 20,
+        paddingTop: 4,
+        paddingBottom: 140,
     },
     title: {
-        fontSize: 22,
-        fontWeight: '700',
-        color: '#1C1C1E',
-        marginBottom: 24,
+        fontSize: 24,
+        fontWeight: '800',
+        color: colors.label,
+        letterSpacing: -0.3,
+        marginBottom: 20,
     },
     sectionLabel: {
         fontSize: 13,
         fontWeight: '600',
-        color: '#8E8E93',
+        color: colors.secondaryLabel,
         textTransform: 'uppercase',
-        letterSpacing: 1,
-        marginBottom: 12,
+        letterSpacing: 0.6,
+        marginBottom: 10,
     },
     sectionHint: {
-        fontSize: 12,
-        color: '#AEAEB2',
-        marginTop: -8,
+        fontSize: 13,
+        color: colors.secondaryLabel,
+        marginTop: -4,
         marginBottom: 12,
+    },
+
+    // Empty catalog
+    emptyCatalog: {
+        backgroundColor: colors.surfaceMuted,
+        borderRadius: radius.lg,
+        padding: 16,
+        gap: 8,
+        marginBottom: 28,
+    },
+    emptyCatalogText: {
+        fontSize: 15,
+        lineHeight: 21,
+        color: colors.label,
+    },
+    emptyCatalogButton: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 6,
+        alignSelf: 'flex-start',
+        minHeight: 44,
+        paddingHorizontal: 4,
+    },
+    emptyCatalogButtonPressed: {
+        opacity: 0.5,
+    },
+    emptyCatalogButtonText: {
+        fontSize: 16,
+        fontWeight: '600',
+        color: colors.tint,
     },
 
     // Task grid
     taskGrid: {
         flexDirection: 'row',
-        gap: 10,
-        marginBottom: 24,
         flexWrap: 'wrap',
+        gap: 10,
+        marginBottom: 28,
     },
     taskCard: {
-        minWidth: 90,
-        flex: 1,
+        flexBasis: '30%',
+        flexGrow: 0,
+        flexShrink: 1,
+        minWidth: 96,
         alignItems: 'center',
-        backgroundColor: '#F2F2F7',
-        borderRadius: 16,
-        padding: 14,
+        backgroundColor: colors.surfaceMuted,
+        borderRadius: radius.lg,
+        paddingVertical: 14,
+        paddingHorizontal: 8,
         borderWidth: 2,
         borderColor: 'transparent',
     },
+    taskCardPressed: {
+        backgroundColor: colors.surfacePressed,
+    },
     taskCardSelected: {
-        backgroundColor: '#E8F0FE',
-        borderColor: '#007AFF',
+        backgroundColor: colors.tintSoft,
+        borderColor: colors.tint,
     },
     taskEmoji: {
         fontSize: 28,
         marginBottom: 6,
     },
     taskLabel: {
-        fontSize: 13,
+        fontSize: 14,
         fontWeight: '600',
-        color: '#1C1C1E',
+        color: colors.label,
         marginBottom: 2,
         textAlign: 'center',
     },
     taskLabelSelected: {
-        color: '#007AFF',
+        color: '#0055CC',
     },
     taskValue: {
-        fontSize: 12,
+        fontSize: 13,
         fontWeight: '500',
-        color: '#8E8E93',
+        color: colors.secondaryLabel,
+        fontVariant: ['tabular-nums'],
     },
     taskValueSelected: {
-        color: '#007AFF',
+        color: '#0055CC',
     },
 
     // Members
     membersRow: {
         flexDirection: 'row',
-        gap: 12,
+        gap: 14,
         marginBottom: 28,
         flexWrap: 'wrap',
     },
     memberChip: {
         alignItems: 'center',
         gap: 6,
+        width: 60,
     },
-    memberChipExcluded: {
-        opacity: 0.3,
+    memberChipPressed: {
+        opacity: 0.6,
     },
     memberAvatar: {
-        width: 48,
-        height: 48,
-        borderRadius: 24,
-        backgroundColor: '#E8F9ED',
+        width: 52,
+        height: 52,
+        borderRadius: 26,
+        backgroundColor: colors.positiveSoft,
         justifyContent: 'center',
         alignItems: 'center',
         borderWidth: 2,
-        borderColor: '#34C759',
+        borderColor: colors.positiveFill,
     },
-    memberAvatarExcluded: {
-        backgroundColor: '#F2F2F7',
-        borderColor: '#D1D1D6',
+    memberAvatarOff: {
+        backgroundColor: colors.surfaceMuted,
+        borderColor: colors.separator,
+        borderStyle: 'dashed',
     },
     memberAvatarText: {
-        fontSize: 18,
+        fontSize: 19,
         fontWeight: '700',
-        color: '#1C1C1E',
+        color: colors.label,
+    },
+    memberAvatarTextOff: {
+        color: colors.tertiaryLabel,
+    },
+    memberCheck: {
+        position: 'absolute',
+        right: -3,
+        bottom: -3,
+        width: 20,
+        height: 20,
+        borderRadius: 10,
+        backgroundColor: colors.positiveFill,
+        borderWidth: 2,
+        borderColor: colors.surface,
+        justifyContent: 'center',
+        alignItems: 'center',
     },
     memberName: {
         fontSize: 13,
-        fontWeight: '500',
-        color: '#1C1C1E',
+        fontWeight: '600',
+        color: colors.label,
     },
-    memberNameExcluded: {
-        color: '#AEAEB2',
+    memberNameOff: {
+        color: colors.secondaryLabel,
+        textDecorationLine: 'line-through',
     },
 
-    // Submit
+    // Footer
+    footer: {
+        paddingHorizontal: 20,
+        paddingTop: 12,
+        backgroundColor: colors.surface,
+        borderTopWidth: StyleSheet.hairlineWidth,
+        borderTopColor: colors.separator,
+        gap: 8,
+    },
+    footerHint: {
+        fontSize: 13,
+        color: colors.secondaryLabel,
+        textAlign: 'center',
+    },
     submitButton: {
-        backgroundColor: '#007AFF',
-        borderRadius: 14,
-        padding: 16,
+        backgroundColor: colors.ink,
+        borderRadius: radius.md,
+        minHeight: 52,
+        justifyContent: 'center',
         alignItems: 'center',
     },
+    submitButtonPressed: {
+        backgroundColor: colors.inkPressed,
+    },
     submitButtonDisabled: {
-        backgroundColor: '#D1D1D6',
+        backgroundColor: colors.surfacePressed,
     },
     submitText: {
-        fontSize: 16,
+        fontSize: 17,
         fontWeight: '700',
-        color: '#FFFFFF',
+        color: colors.onInk,
+        fontVariant: ['tabular-nums'],
+    },
+    submitTextDisabled: {
+        color: colors.tertiaryLabel,
     },
     errorText: {
-        fontSize: 13,
-        color: '#FF3B30',
+        fontSize: 14,
+        color: colors.negative,
         textAlign: 'center',
-        marginTop: 12,
     },
 });
