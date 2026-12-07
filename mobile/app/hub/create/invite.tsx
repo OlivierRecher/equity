@@ -4,22 +4,16 @@ import {
     Text,
     Pressable,
     StyleSheet,
-    Share,
 } from 'react-native';
 import { useRouter, useLocalSearchParams } from 'expo-router';
+import { shareText } from '../../../src/utils/dialog';
 
 export default function CreateInviteScreen() {
     const router = useRouter();
     const { code, spaceName } = useLocalSearchParams<{ code: string; spaceName: string; spaceId: string }>();
 
     const handleShare = async () => {
-        try {
-            await Share.share({
-                message: `Rejoins "${spaceName}" sur Equity ! Utilise le code : ${code}`,
-            });
-        } catch {
-            // User cancelled share
-        }
+        await shareText(`Rejoins "${spaceName}" sur Equity ! Utilise le code : ${code}`);
     };
 
     const handleDone = () => {

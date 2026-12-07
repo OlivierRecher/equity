@@ -27,7 +27,7 @@
       "favicon": "./assets/images/favicon.png",
       "name": "Equity",
       "shortName": "Equity",
-      "themeColor": "#1C1C1E",
+      "themeColor": "#F2F2F7",
       "backgroundColor": "#F2F2F7"
     },
     "plugins": [

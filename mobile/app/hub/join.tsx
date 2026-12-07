@@ -8,8 +8,8 @@ import {
     KeyboardAvoidingView,
     Platform,
     ActivityIndicator,
-    Alert,
 } from 'react-native';
+import { showAlert } from '../../src/utils/dialog';
 import { useRouter } from 'expo-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { joinSpace } from '../../src/services/api';
@@ -32,7 +32,7 @@ export default function JoinScreen() {
             queryClient.invalidateQueries({ queryKey: ['userSpaces'] });
             router.replace('/(tabs)');
         } catch (e) {
-            Alert.alert('Erreur', (e as Error).message);
+            showAlert('Erreur', (e as Error).message);
         } finally {
             setJoinLoading(false);
         }

@@ -451,6 +451,21 @@ server/src/
 
 ---
 
+## Phase 16 — PWA complète (mobile web iOS / Android)
+
+### Compatibilité web
+1. **`src/utils/storage.ts`** : `getItem/setItem/deleteItem` → SecureStore en natif, `localStorage` sur web. `AuthContext` l'utilise (la session survit au rechargement sur web).
+2. **`src/utils/dialog.ts`** : `showAlert()`, `confirmDestructive({ title, message, confirmText, onConfirm })` (→ `window.alert/confirm` sur web, où `Alert.alert` est un no-op) et `shareText()` (Web Share API, sinon copie presse-papiers). **Ne plus utiliser `Alert` / `Share` de react-native directement.**
+3. **`SafeAreaView`** importé de `react-native-safe-area-context` (celui de react-native ne marche que sur iOS natif) dans login, dashboard, hub, SpacePullDown.
+
+### PWA
+- `app/+html.tsx` : document HTML web (viewport `viewport-fit=cover`, meta iOS standalone, apple-touch-icon, manifest, `overscroll-behavior: none`, enregistrement du service worker en production).
+- `public/manifest.json`, `public/icons/` (192, 512, apple-touch 180 — générés depuis `assets/images/icon.png`).
+- `public/sw.js` : navigations network-first avec fallback cache (hors-ligne), bundles/assets cache-first, API jamais interceptée. Incrémenter `CACHE` si la stratégie change.
+- `netlify.toml` : build `npm run build:web` (`expo export --platform web`) → `dist`, fallback SPA, `no-cache` sur `sw.js`/`manifest.json`.
+
+---
+
 ## API REST — Résumé complet des endpoints
 
 | Méthode | Route | Auth? | Description |

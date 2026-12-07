@@ -1,5 +1,6 @@
 import React, { forwardRef, useState, useCallback, useEffect } from 'react';
-import { View, Text, TextInput, Pressable, StyleSheet, Alert, ActivityIndicator } from 'react-native';
+import { View, Text, TextInput, Pressable, StyleSheet, ActivityIndicator } from 'react-native';
+import { confirmDestructive } from '../utils/dialog';
 import BottomSheet, { BottomSheetScrollView } from '@gorhom/bottom-sheet';
 import { useAuth } from '../context/AuthContext';
 
@@ -71,10 +72,12 @@ const ProfileSheet = forwardRef<BottomSheet>(
         }, [name, email, currentPassword, newPassword, confirmPassword, user, updateProfile]);
 
         const handleLogout = useCallback(() => {
-            Alert.alert('Déconnexion', 'Es-tu sûr de vouloir te déconnecter ?', [
-                { text: 'Annuler', style: 'cancel' },
-                { text: 'Déconnexion', style: 'destructive', onPress: logout },
-            ]);
+            confirmDestructive({
+                title: 'Déconnexion',
+                message: 'Es-tu sûr de vouloir te déconnecter ?',
+                confirmText: 'Déconnexion',
+                onConfirm: logout,
+            });
         }, [logout]);
 
         return (

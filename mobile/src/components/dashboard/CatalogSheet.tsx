@@ -4,8 +4,8 @@ import {
     Text,
     StyleSheet,
     Pressable,
-    Alert,
 } from 'react-native';
+import { confirmDestructive } from '../../utils/dialog';
 import BottomSheet, { BottomSheetScrollView } from '@gorhom/bottom-sheet';
 import { Plus, ChevronRight, Trash2 } from 'lucide-react-native';
 import { useQueryClient } from '@tanstack/react-query';
@@ -25,21 +25,15 @@ const CatalogSheet = forwardRef<BottomSheet, CatalogSheetProps>(
         const queryClient = useQueryClient();
 
         const handleDelete = useCallback((item: CatalogItemDTO) => {
-            Alert.alert(
-                'Supprimer la tâche',
-                `Supprimer « ${item.name} » du catalogue ? Les tâches existantes ne seront pas affectées.`,
-                [
-                    { text: 'Annuler', style: 'cancel' },
-                    {
-                        text: 'Supprimer',
-                        style: 'destructive',
-                        onPress: async () => {
-                            await softDeleteCatalogItem(groupId, item.id);
-                            queryClient.invalidateQueries({ queryKey: ['dashboard'] });
-                        },
-                    },
-                ],
-            );
+            confirmDestructive({
+                title: 'Supprimer la tâche',
+                message: `Supprimer « ${item.name} » du catalogue ? Les tâches existantes ne seront pas affectées.`,
+                confirmText: 'Supprimer',
+                onConfirm: async () => {
+                    await softDeleteCatalogItem(groupId, item.id);
+                    queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+                },
+            });
         }, [groupId, queryClient]);
 
         return (

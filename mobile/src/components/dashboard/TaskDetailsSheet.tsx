@@ -1,5 +1,6 @@
 import React, { forwardRef, useCallback, useMemo } from 'react';
-import { View, Text, StyleSheet, Alert, Pressable } from 'react-native';
+import { View, Text, StyleSheet, Pressable } from 'react-native';
+import { confirmDestructive, showAlert } from '../../utils/dialog';
 import BottomSheet, { BottomSheetView } from '@gorhom/bottom-sheet';
 import { useQueryClient } from '@tanstack/react-query';
 import { Trash2, Pencil } from 'lucide-react-native';
@@ -31,28 +32,20 @@ const TaskDetailsSheet = forwardRef<BottomSheet, TaskDetailsSheetProps>(
         const handleDelete = useCallback(() => {
             if (!task) return;
 
-            Alert.alert(
-                'Supprimer cette tâche ?',
-                'Les soldes de l\u2019espace seront recalculés.',
-                [
-                    { text: 'Annuler', style: 'cancel' },
-                    {
-                        text: 'Supprimer',
-                        style: 'destructive',
-                        onPress: () => {
-                            void (async () => {
-                                try {
-                                    await deleteTask(groupId, task.id);
-                                    queryClient.invalidateQueries({ queryKey: ['dashboard'] });
-                                    onClose();
-                                } catch (e) {
-                                    Alert.alert('Erreur', (e as Error).message);
-                                }
-                            })();
-                        },
-                    },
-                ],
-            );
+            confirmDestructive({
+                title: 'Supprimer cette tâche ?',
+                message: 'Les soldes de l\u2019espace seront recalculés.',
+                confirmText: 'Supprimer',
+                onConfirm: async () => {
+                    try {
+                        await deleteTask(groupId, task.id);
+                        queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+                        onClose();
+                    } catch (e) {
+                        showAlert('Erreur', (e as Error).message);
+                    }
+                },
+            });
         }, [task, groupId, queryClient, onClose]);
 
         const handleEdit = useCallback(() => {
