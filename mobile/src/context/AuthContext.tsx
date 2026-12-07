@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
-import * as SecureStore from 'expo-secure-store';
+import * as storage from '../utils/storage';
 import { apiLogin, apiRegister, apiUpdateProfile, setAuthHeaders, clearAuthHeaders, setOnUnauthorized } from '../services/api';
 
 // ─────────────────────────────────────────────────
@@ -33,7 +33,7 @@ interface AuthContextType {
 const AuthContext = createContext<AuthContextType | null>(null);
 
 // ─────────────────────────────────────────────────
-// Keys for SecureStore
+// Storage keys
 // ─────────────────────────────────────────────────
 
 const STORE_KEYS = {
@@ -54,15 +54,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const [token, setToken] = useState<string | null>(null);
     const [isLoading, setIsLoading] = useState(true);
 
-    // Restore session from SecureStore on mount
+    // Restore session from storage on mount
     useEffect(() => {
         (async () => {
             try {
-                const token = await SecureStore.getItemAsync(STORE_KEYS.TOKEN);
-                const userId = await SecureStore.getItemAsync(STORE_KEYS.USER_ID);
-                const userName = await SecureStore.getItemAsync(STORE_KEYS.USER_NAME);
-                const userEmail = await SecureStore.getItemAsync(STORE_KEYS.USER_EMAIL);
-                const storedGroupId = await SecureStore.getItemAsync(STORE_KEYS.GROUP_ID);
+                const token = await storage.getItem(STORE_KEYS.TOKEN);
+                const userId = await storage.getItem(STORE_KEYS.USER_ID);
+                const userName = await storage.getItem(STORE_KEYS.USER_NAME);
+                const userEmail = await storage.getItem(STORE_KEYS.USER_EMAIL);
+                const storedGroupId = await storage.getItem(STORE_KEYS.GROUP_ID);
 
                 if (token && userId && userName && userEmail) {
                     setUser({ id: userId, name: userName, email: userEmail });
@@ -71,7 +71,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                     setAuthHeaders(token, storedGroupId);
                 }
             } catch {
-                // SecureStore not available (web?) — ignore
+                // Storage unavailable — start logged out
             } finally {
                 setIsLoading(false);
             }
@@ -85,14 +85,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             setToken(authToken);
             setAuthHeaders(authToken, authGroupId);
 
-            await SecureStore.setItemAsync(STORE_KEYS.TOKEN, authToken);
-            await SecureStore.setItemAsync(STORE_KEYS.USER_ID, authUser.id);
-            await SecureStore.setItemAsync(STORE_KEYS.USER_NAME, authUser.name);
-            await SecureStore.setItemAsync(STORE_KEYS.USER_EMAIL, authUser.email);
+            await storage.setItem(STORE_KEYS.TOKEN, authToken);
+            await storage.setItem(STORE_KEYS.USER_ID, authUser.id);
+            await storage.setItem(STORE_KEYS.USER_NAME, authUser.name);
+            await storage.setItem(STORE_KEYS.USER_EMAIL, authUser.email);
             if (authGroupId) {
-                await SecureStore.setItemAsync(STORE_KEYS.GROUP_ID, authGroupId);
+                await storage.setItem(STORE_KEYS.GROUP_ID, authGroupId);
             } else {
-                await SecureStore.deleteItemAsync(STORE_KEYS.GROUP_ID);
+                await storage.deleteItem(STORE_KEYS.GROUP_ID);
             }
         },
         [],
@@ -121,13 +121,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         clearAuthHeaders();
 
         try {
-            await SecureStore.deleteItemAsync(STORE_KEYS.TOKEN);
-            await SecureStore.deleteItemAsync(STORE_KEYS.USER_ID);
-            await SecureStore.deleteItemAsync(STORE_KEYS.USER_NAME);
-            await SecureStore.deleteItemAsync(STORE_KEYS.USER_EMAIL);
-            await SecureStore.deleteItemAsync(STORE_KEYS.GROUP_ID);
+            await storage.deleteItem(STORE_KEYS.TOKEN);
+            await storage.deleteItem(STORE_KEYS.USER_ID);
+            await storage.deleteItem(STORE_KEYS.USER_NAME);
+            await storage.deleteItem(STORE_KEYS.USER_EMAIL);
+            await storage.deleteItem(STORE_KEYS.GROUP_ID);
         } catch {
-            // SecureStore not available (web)
+            // Storage unavailable — ignore
         }
     }, []);
 
@@ -145,10 +145,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             setUser(updatedUser);
 
             try {
-                await SecureStore.setItemAsync(STORE_KEYS.USER_NAME, updatedUser.name);
-                await SecureStore.setItemAsync(STORE_KEYS.USER_EMAIL, updatedUser.email);
+                await storage.setItem(STORE_KEYS.USER_NAME, updatedUser.name);
+                await storage.setItem(STORE_KEYS.USER_EMAIL, updatedUser.email);
             } catch {
-                // SecureStore not available (web)
+                // Storage unavailable — ignore
             }
         },
         [],
@@ -161,9 +161,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                 setAuthHeaders(token, newGroupId);
             }
             try {
-                await SecureStore.setItemAsync(STORE_KEYS.GROUP_ID, newGroupId);
+                await storage.setItem(STORE_KEYS.GROUP_ID, newGroupId);
             } catch {
-                // SecureStore not available (web)
+                // Storage unavailable — ignore
             }
         },
         [token],

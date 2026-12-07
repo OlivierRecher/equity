@@ -5,9 +5,9 @@ import {
     TextInput,
     Pressable,
     StyleSheet,
-    Alert,
     ActivityIndicator,
 } from 'react-native';
+import { confirmDestructive } from '../../utils/dialog';
 import BottomSheet, { BottomSheetScrollView } from '@gorhom/bottom-sheet';
 import { Copy, Trash2, Check } from 'lucide-react-native';
 import { useQueryClient } from '@tanstack/react-query';
@@ -57,41 +57,29 @@ const GroupSettingsSheet = forwardRef<BottomSheet, GroupSettingsSheetProps>(
         }, [groupCode]);
 
         const handleRemoveMember = useCallback((member: GroupMemberDTO) => {
-            Alert.alert(
-                'Retirer le membre',
-                `Retirer ${member.userName} de cet espace ?`,
-                [
-                    { text: 'Annuler', style: 'cancel' },
-                    {
-                        text: 'Retirer',
-                        style: 'destructive',
-                        onPress: async () => {
-                            await removeGroupMember(groupId, member.userId);
-                            queryClient.invalidateQueries({ queryKey: ['dashboard'] });
-                            queryClient.invalidateQueries({ queryKey: ['userSpaces'] });
-                        },
-                    },
-                ],
-            );
+            confirmDestructive({
+                title: 'Retirer le membre',
+                message: `Retirer ${member.userName} de cet espace ?`,
+                confirmText: 'Retirer',
+                onConfirm: async () => {
+                    await removeGroupMember(groupId, member.userId);
+                    queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+                    queryClient.invalidateQueries({ queryKey: ['userSpaces'] });
+                },
+            });
         }, [groupId, queryClient]);
 
         const handleDeleteGroup = useCallback(() => {
-            Alert.alert(
-                'Supprimer l\'espace',
-                'Cette action est irréversible. Toutes les données seront supprimées.',
-                [
-                    { text: 'Annuler', style: 'cancel' },
-                    {
-                        text: 'Supprimer',
-                        style: 'destructive',
-                        onPress: async () => {
-                            await deleteGroup(groupId);
-                            queryClient.invalidateQueries({ queryKey: ['userSpaces'] });
-                            onDeleted();
-                        },
-                    },
-                ],
-            );
+            confirmDestructive({
+                title: 'Supprimer l\'espace',
+                message: 'Cette action est irréversible. Toutes les données seront supprimées.',
+                confirmText: 'Supprimer',
+                onConfirm: async () => {
+                    await deleteGroup(groupId);
+                    queryClient.invalidateQueries({ queryKey: ['userSpaces'] });
+                    onDeleted();
+                },
+            });
         }, [groupId, queryClient, onDeleted]);
 
         return (

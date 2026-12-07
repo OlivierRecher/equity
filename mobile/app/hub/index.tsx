@@ -5,9 +5,9 @@ import {
     FlatList,
     Pressable,
     StyleSheet,
-    SafeAreaView,
     ActivityIndicator,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import BottomSheet from '@gorhom/bottom-sheet';

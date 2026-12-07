@@ -5,8 +5,8 @@ import {
     Pressable,
     StyleSheet,
     ActivityIndicator,
-    Alert,
 } from 'react-native';
+import { showAlert } from '../../../src/utils/dialog';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { createSpace } from '../../../src/services/api';
 import { useAuth } from '../../../src/context/AuthContext';
@@ -41,7 +41,7 @@ export default function CreateTemplateScreen() {
                 params: { code: result.code, spaceName: result.name, spaceId: result.id },
             });
         } catch (e) {
-            Alert.alert('Erreur', (e as Error).message);
+            showAlert('Erreur', (e as Error).message);
         } finally {
             setLoading(false);
         }
