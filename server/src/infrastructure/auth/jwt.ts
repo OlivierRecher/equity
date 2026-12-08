@@ -17,9 +17,11 @@ interface JwtPayload {
 }
 
 export function signToken(payload: JwtPayload): string {
-    return jwt.sign(payload, SECRET, { expiresIn: EXPIRES_IN });
+    return jwt.sign(payload, SECRET, { expiresIn: EXPIRES_IN, algorithm: 'HS256' });
 }
 
 export function verifyToken(token: string): JwtPayload {
-    return jwt.verify(token, SECRET) as JwtPayload;
+    // Pin the algorithm so a token can't force verification with "none" or an
+    // unexpected algorithm (algorithm-confusion / none-alg attacks).
+    return jwt.verify(token, SECRET, { algorithms: ['HS256'] }) as JwtPayload;
 }

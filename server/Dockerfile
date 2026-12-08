@@ -40,8 +40,16 @@ COPY --from=builder /app/dist ./dist
 COPY start.sh ./
 RUN chmod +x start.sh
 
+# Run as the unprivileged built-in "node" user (uid 1000), not root
+RUN chown -R node:node /app
+USER node
+
 # Expose API port
 EXPOSE 3000
+
+# Liveness probe (busybox wget ships with alpine)
+HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 \
+  CMD wget -qO- http://127.0.0.1:3000/health || exit 1
 
 # Set entrypoint to run migrations then start server
 CMD ["./start.sh"]
