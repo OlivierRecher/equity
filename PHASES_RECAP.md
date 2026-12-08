@@ -495,7 +495,7 @@ Refinement de l'existant (pas de redesign), audité avec le skill Impeccable pui
 ## Phase 18 — Mise en production & correctifs post-MEP
 
 - **Prod** : API sur VPS (Docker + Caddy HTTPS) `https://api.equity.olivier-recher.com`, PWA sur Vercel `https://equity.olivier-recher.com` (`EXPO_PUBLIC_API_URL` côté Vercel, `CORS_ORIGIN` côté `.env` VPS). Logo : `mobile/assets/brand/logo.png` (source transparente de toutes les icônes).
-- **Droits sur les tâches** : tout membre peut **modifier** n'importe quelle tâche du groupe (`UpdateTask` n'a plus de contrôle de rôle). La **suppression** reste réservée aux auteurs et aux ADMIN (`DeleteTask`). Nouvelles erreurs `ForbiddenError` (→ 403) et `TaskNotFoundError` (→ 404), messages en français. Côté mobile, `TaskDetailsSheet` masque « Supprimer » si l'utilisateur n'y a pas droit et explique pourquoi.
+- **Droits sur les tâches** : tout membre du groupe peut **modifier et supprimer** n'importe quelle tâche (seule l'appartenance au groupe est vérifiée, via `requireGroupMembership`). La base ne stocke pas le créateur d'une tâche, seulement ses `doers`. `TaskNotFoundError` (→ 404, message en français) couvre une tâche absente ou d'un autre groupe.
 - **Hub** : `components/ui/HubLayout` est partagé entre `app/hub/index.tsx` et l'aperçu de `SpacePullDown` → plus de saut des boutons à la fin du glissement.
 - **PWA iOS** : `utils/standalone.ts` (`useStandaloneTopExtra`) ajoute 12 px en haut du header du dashboard en mode écran d'accueil, pour sortir du bandeau dépoli d'iOS (bug WebKit 301994).
 

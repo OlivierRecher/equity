@@ -130,9 +130,8 @@ export class GroupController {
     ): Promise<void> => {
         try {
             const { groupId, taskId } = req.params;
-            const userId = req.user.id;
 
-            await this.deleteTaskUseCase.execute({ taskId, groupId, userId });
+            await this.deleteTaskUseCase.execute({ taskId, groupId });
             res.status(204).send();
         } catch (error) {
             next(error);
@@ -149,13 +148,11 @@ export class GroupController {
     ): Promise<void> => {
         try {
             const { groupId, taskId } = req.params;
-            const userId = req.user.id;
             const { catalogId, value, beneficiaryIds, doerIds } = req.body;
 
             await this.updateTaskUseCase.execute({
                 taskId,
                 groupId,
-                userId,
                 catalogId,
                 value,
                 beneficiaryIds,
