@@ -5,6 +5,7 @@ import {
     TextInput,
     Pressable,
     StyleSheet,
+    Image,
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useAuth } from '../../src/context/AuthContext';
@@ -60,6 +61,12 @@ export default function LoginScreen() {
             }
         >
             <View style={styles.header}>
+                <Image
+                    source={require('../../assets/brand/logo.png')}
+                    style={styles.logo}
+                    resizeMode="contain"
+                    accessibilityLabel="Equity"
+                />
                 <Text style={flowText.question} accessibilityRole="header">Bienvenue.</Text>
                 <Text style={styles.subtitle}>
                     Connecte-toi pour retrouver tes espaces.
@@ -105,6 +112,12 @@ export default function LoginScreen() {
 const styles = StyleSheet.create({
     header: {
         gap: 8,
+    },
+    logo: {
+        width: 68,
+        height: 48,
+        marginBottom: 16,
+        tintColor: colors.label,
     },
     subtitle: {
         fontSize: 17,
