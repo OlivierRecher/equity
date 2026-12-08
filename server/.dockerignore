@@ -1,0 +1,19 @@
+# Secrets — must never enter an image layer
+.env
+.env.*
+!.env.example
+
+# Dependencies & build output (reinstalled/rebuilt inside the image)
+node_modules
+dist
+
+# Tests & docs (not needed to run)
+**/*.spec.ts
+**/__tests__
+*.md
+
+# VCS & local tooling
+.git
+.gitignore
+.dockerignore
+docker-compose*.yml

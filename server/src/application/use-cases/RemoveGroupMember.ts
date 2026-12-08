@@ -1,4 +1,5 @@
 import type { IGroupRepository } from '../../domain/ports/IGroupRepository.js';
+import { DomainError, ForbiddenError } from '../../domain/errors/DomainError.js';
 
 export class RemoveGroupMember {
     constructor(private readonly groupRepository: IGroupRepository) {}
@@ -8,11 +9,11 @@ export class RemoveGroupMember {
 
         const role = await this.groupRepository.getMemberRole(groupId, userId);
         if (role !== 'ADMIN') {
-            throw new Error('Only admins can remove members');
+            throw new ForbiddenError('Seul un administrateur peut retirer un membre.');
         }
 
         if (userId === targetUserId) {
-            throw new Error('You cannot remove yourself from the group');
+            throw new DomainError('Tu ne peux pas te retirer toi-même de l’espace.');
         }
 
         await this.groupRepository.removeMember(groupId, targetUserId);

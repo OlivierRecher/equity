@@ -1,4 +1,5 @@
 import type { IGroupRepository, GroupDTO } from '../../domain/ports/IGroupRepository.js';
+import { ForbiddenError } from '../../domain/errors/DomainError.js';
 
 export class UpdateGroupName {
     constructor(private readonly groupRepository: IGroupRepository) {}
@@ -8,7 +9,7 @@ export class UpdateGroupName {
 
         const role = await this.groupRepository.getMemberRole(groupId, userId);
         if (role !== 'ADMIN') {
-            throw new Error('Only admins can rename the group');
+            throw new ForbiddenError('Seul un administrateur peut renommer l’espace.');
         }
 
         return this.groupRepository.updateName(groupId, name);

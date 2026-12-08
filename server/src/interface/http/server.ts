@@ -84,6 +84,12 @@ const requireGroupMembership = createRequireGroupMembership(groupRepository);
 
 const app = express();
 
+// Behind Caddy (one reverse proxy on the same host): trust the first hop so
+// req.ip is the real client IP from X-Forwarded-For. Without this, every
+// request looks like 127.0.0.1 and rate limiting becomes global instead of
+// per-client (one actor could lock everyone out of login).
+app.set('trust proxy', 1);
+
 // Security headers
 app.use(helmet());
 
@@ -94,7 +100,7 @@ const allowedOrigins = corsOriginEnv ?? ['http://localhost:8081', 'http://localh
 app.use(cors({
     origin: allowedOrigins,
     methods: ['GET', 'POST', 'PATCH', 'DELETE'],
-    allowedHeaders: ['Content-Type', 'Authorization', 'x-group-id', 'x-user-id'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'x-group-id'],
 }));
 
 // Body size limit
