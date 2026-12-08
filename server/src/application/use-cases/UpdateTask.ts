@@ -1,5 +1,5 @@
 import type { ITaskRepository } from '../../domain/ports/ITaskRepository.js';
-import type { IGroupRepository } from '../../domain/ports/IGroupRepository.js';
+import { DomainError, TaskNotFoundError } from '../../domain/errors/DomainError.js';
 
 export interface UpdateTaskInputDTO {
     taskId: string;
@@ -15,51 +15,36 @@ export interface UpdateTaskInputDTO {
  * Use Case: UpdateTask
  *
  * Updates a task's value, catalogId, and beneficiaryIds.
- * Permission: only the doer or a group ADMIN can edit.
+ * Permission: any group member can edit any task of the group
+ * (membership is enforced by the requireGroupMembership middleware).
  * Implementation: delete old task + create new one (atomically replaces beneficiaries).
  */
 export class UpdateTask {
     constructor(
         private readonly taskRepository: ITaskRepository,
-        private readonly groupRepository: IGroupRepository,
     ) {}
 
     async execute(input: UpdateTaskInputDTO): Promise<void> {
-        const { taskId, groupId, userId, catalogId, value, beneficiaryIds, doerIds } = input;
+        const { taskId, groupId, catalogId, value, beneficiaryIds, doerIds } = input;
 
-        // 1. Find the task
+        // 1. Find the task (a task from another group is reported as missing)
         const task = await this.taskRepository.findById(taskId);
-        if (!task) {
-            throw new Error('Task not found');
+        if (!task || task.groupId !== groupId) {
+            throw new TaskNotFoundError(taskId);
         }
 
-        // 2. Verify the task belongs to this group
-        if (task.groupId !== groupId) {
-            throw new Error('Task does not belong to this group');
-        }
-
-        // 3. Check permissions: doer OR admin
-        const isDoer = task.doerIds.includes(userId);
-        if (!isDoer) {
-            const role = await this.groupRepository.getMemberRole(groupId, userId);
-            if (role !== 'ADMIN') {
-                throw new Error('You can only edit your own tasks unless you are an admin');
-            }
-        }
-
-        // 4. Validate beneficiaries
+        // 2. Validate
         if (beneficiaryIds.length === 0) {
-            throw new Error('Task must have at least one beneficiary');
+            throw new DomainError('Choisis au moins une personne pour qui la tâche a été faite.');
         }
-
         if (value < 0) {
-            throw new Error('Task value must be non-negative');
+            throw new DomainError('La valeur d’une tâche ne peut pas être négative.');
         }
 
-        // 5. Delete old task (cascade deletes beneficiaries)
+        // 3. Delete old task (cascade deletes beneficiaries)
         await this.taskRepository.delete(taskId);
 
-        // 6. Create updated task (preserving original doers if not updated and creation date)
+        // 4. Create updated task (preserving original doers if not updated and creation date)
         const { Task } = await import('../../domain/entities/Task.js');
         const updatedTask = new Task({
             id: taskId,

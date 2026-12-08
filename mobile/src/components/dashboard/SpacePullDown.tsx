@@ -7,7 +7,7 @@ import {
     Dimensions,
     ActivityIndicator,
 } from 'react-native';
-import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, {
     useSharedValue,
     useAnimatedStyle,
@@ -17,7 +17,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ChevronDown, Plus, Settings } from 'lucide-react-native';
+import { ChevronDown, Settings } from 'lucide-react-native';
 import { useRouter } from 'expo-router';
 import { fetchUserSpaces } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
@@ -25,8 +25,9 @@ import type { SpaceDTO } from '../../types/dashboard';
 import type BottomSheet from '@gorhom/bottom-sheet';
 import ProfileSheet from '../ProfileSheet';
 import SpaceCard from '../ui/SpaceCard';
-import { colors, radius, HIT } from '../../theme';
-import { initial } from '../../utils/format';
+import HubLayout from '../ui/HubLayout';
+import { useStandaloneTopExtra } from '../../utils/standalone';
+import { colors, HIT } from '../../theme';
 
 const SCREEN_HEIGHT = Dimensions.get('window').height;
 const PULL_THRESHOLD = 80;
@@ -49,6 +50,7 @@ export default function SpacePullDown({ children, groupName, onSettingsPress, ov
     const { user, switchGroup, groupId } = useAuth();
     const profileSheetRef = React.useRef<BottomSheet>(null);
     const insets = useSafeAreaInsets();
+    const standaloneTopExtra = useStandaloneTopExtra();
 
     const { data: spaces, isLoading } = useQuery({
         queryKey: ['userSpaces'],
@@ -119,69 +121,31 @@ export default function SpacePullDown({ children, groupName, onSettingsPress, ov
 
     return (
         <View style={styles.container}>
-            {/* ── Background: Hub preview (same style as real hub) ───── */}
-            <SafeAreaView style={styles.hubPreview} edges={['top', 'left', 'right']}>
-                <View style={styles.hubContent}>
-                    <View style={styles.hubHeader}>
-                        <Text style={styles.hubTitle}>
-                            Mes espaces
-                        </Text>
-                        <Pressable
-                            onPress={() => profileSheetRef.current?.snapToIndex(0)}
-                            style={styles.avatarButton}
-                            accessibilityRole="button"
-                            accessibilityLabel="Mon profil"
-                        >
-                            <View style={styles.avatarCircle}>
-                                <Text style={styles.avatarInitial}>{initial(user?.name)}</Text>
-                            </View>
-                        </Pressable>
+            {/* ── Background: Hub preview (same layout as the real hub) ───── */}
+            <HubLayout
+                style={StyleSheet.absoluteFill}
+                userName={user?.name}
+                onProfilePress={() => profileSheetRef.current?.snapToIndex(0)}
+                onCreatePress={() => router.replace('/hub/create/name' as any)}
+                onJoinPress={() => router.replace('/hub/join' as any)}
+            >
+                {isLoading ? (
+                    <View style={styles.hubLoading}>
+                        <ActivityIndicator size="small" color={colors.label} />
                     </View>
-
-                    {isLoading ? (
-                        <View style={styles.hubLoading}>
-                            <ActivityIndicator size="small" color={colors.label} />
-                        </View>
-                    ) : (
-                        <View style={styles.hubList}>
-                            {(spaces ?? []).map((space) => (
-                                <SpaceCard
-                                    key={space.id}
-                                    space={space}
-                                    isCurrent={space.id === groupId}
-                                    onPress={() => handleSelectGroup(space)}
-                                />
-                            ))}
-                        </View>
-                    )}
-                </View>
-
-                {/* Actions — fixed at bottom */}
-                <View style={[styles.hubActions, { paddingBottom: Math.max(insets.bottom, 16) + 8 }]}>
-                    <Pressable
-                        style={({ pressed }) => [
-                            styles.primaryButton,
-                            pressed && styles.buttonPressed,
-                        ]}
-                        onPress={() => router.replace('/hub/create/name' as any)}
-                        accessibilityRole="button"
-                    >
-                        <Plus size={20} color={colors.onInk} strokeWidth={2.75} />
-                        <Text style={styles.primaryButtonText}>Nouvel espace</Text>
-                    </Pressable>
-
-                    <Pressable
-                        style={({ pressed }) => [
-                            styles.secondaryButton,
-                            pressed && styles.buttonPressed,
-                        ]}
-                        onPress={() => router.replace('/hub/join' as any)}
-                        accessibilityRole="button"
-                    >
-                        <Text style={styles.secondaryButtonText}>Rejoindre via un code</Text>
-                    </Pressable>
-                </View>
-            </SafeAreaView>
+                ) : (
+                    <View style={styles.hubList}>
+                        {(spaces ?? []).map((space) => (
+                            <SpaceCard
+                                key={space.id}
+                                space={space}
+                                isCurrent={space.id === groupId}
+                                onPress={() => handleSelectGroup(space)}
+                            />
+                        ))}
+                    </View>
+                )}
+            </HubLayout>
 
             <ProfileSheet ref={profileSheetRef} />
 
@@ -190,7 +154,7 @@ export default function SpacePullDown({ children, groupName, onSettingsPress, ov
                 {/* Draggable header zone */}
                 <GestureDetector gesture={panGesture}>
                     <Animated.View>
-                        <View style={[styles.headerTap, { paddingTop: insets.top + 8 }]}>
+                        <View style={[styles.headerTap, { paddingTop: insets.top + 8 + standaloneTopExtra }]}>
                             <Pressable
                                 style={styles.headerLeft}
                                 onPress={toggleOverlay}
@@ -238,85 +202,12 @@ const styles = StyleSheet.create({
         backgroundColor: colors.surface,
     },
     // ── Hub preview (behind dashboard) ──
-    hubPreview: {
-        ...StyleSheet.absoluteFillObject,
-        backgroundColor: colors.surface,
-    },
-    hubContent: {
-        flex: 1,
-        paddingHorizontal: 20,
-        paddingTop: 16,
-    },
-    hubHeader: {
-        flexDirection: 'row',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-        marginBottom: 24,
-    },
-    hubTitle: {
-        fontSize: 34,
-        fontWeight: '800',
-        color: colors.label,
-        letterSpacing: -0.5,
-        flex: 1,
-    },
-    avatarButton: {
-        width: HIT,
-        height: HIT,
-        justifyContent: 'center',
-        alignItems: 'center',
-    },
-    avatarCircle: {
-        width: 40,
-        height: 40,
-        borderRadius: 20,
-        backgroundColor: colors.ink,
-        justifyContent: 'center',
-        alignItems: 'center',
-    },
-    avatarInitial: {
-        fontSize: 17,
-        fontWeight: '700',
-        color: colors.onInk,
-    },
     hubLoading: {
         paddingVertical: 40,
         alignItems: 'center',
     },
     hubList: {
         gap: 12,
-    },
-    hubActions: {
-        gap: 12,
-        paddingHorizontal: 20,
-    },
-    primaryButton: {
-        flexDirection: 'row',
-        gap: 8,
-        backgroundColor: colors.ink,
-        borderRadius: radius.lg,
-        paddingVertical: 17,
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    primaryButtonText: {
-        fontSize: 17,
-        fontWeight: '700',
-        color: colors.onInk,
-    },
-    secondaryButton: {
-        backgroundColor: colors.surfaceMuted,
-        borderRadius: radius.lg,
-        paddingVertical: 17,
-        alignItems: 'center',
-    },
-    secondaryButtonText: {
-        fontSize: 17,
-        fontWeight: '600',
-        color: colors.label,
-    },
-    buttonPressed: {
-        opacity: 0.85,
     },
     iconPressed: {
         opacity: 0.5,

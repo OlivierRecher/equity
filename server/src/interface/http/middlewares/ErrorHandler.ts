@@ -1,5 +1,5 @@
 import type { Request, Response, NextFunction } from 'express';
-import { DomainError, EntityNotFoundError } from '../../../domain/errors/DomainError.js';
+import { DomainError, EntityNotFoundError, ForbiddenError } from '../../../domain/errors/DomainError.js';
 
 /**
  * Global error handler middleware.
@@ -7,6 +7,7 @@ import { DomainError, EntityNotFoundError } from '../../../domain/errors/DomainE
  *
  * Mapping:
  *   EntityNotFoundError → 404 Not Found
+ *   ForbiddenError      → 403 Forbidden
  *   DomainError         → 400 Bad Request
  *   Unknown error       → 500 Internal Server Error
  */
@@ -19,6 +20,15 @@ export function errorHandler(
     // EntityNotFoundError → 404
     if (err instanceof EntityNotFoundError) {
         res.status(404).json({
+            error: err.name,
+            message: err.message,
+        });
+        return;
+    }
+
+    // ForbiddenError → 403
+    if (err instanceof ForbiddenError) {
+        res.status(403).json({
             error: err.name,
             message: err.message,
         });
