@@ -1,5 +1,6 @@
 import type { ITaskRepository } from '../../domain/ports/ITaskRepository.js';
 import type { IGroupRepository } from '../../domain/ports/IGroupRepository.js';
+import { ForbiddenError, TaskNotFoundError } from '../../domain/errors/DomainError.js';
 
 /**
  * Use Case: DeleteTask
@@ -20,28 +21,25 @@ export class DeleteTask {
     async execute(input: { taskId: string; groupId: string; userId: string }): Promise<void> {
         const { taskId, groupId, userId } = input;
 
-        // 1. Find the task
+        // 1. Find the task (a task from another group is reported as missing)
         const task = await this.taskRepository.findById(taskId);
-        if (!task) {
-            throw new Error('Task not found');
+        if (!task || task.groupId !== groupId) {
+            throw new TaskNotFoundError(taskId);
         }
 
-        // 2. Verify the task belongs to this group
-        if (task.groupId !== groupId) {
-            throw new Error('Task does not belong to this group');
-        }
-
-        // 3. Check permissions: doer OR admin
+        // 2. Check permissions: doer OR admin
         const isDoer = task.doerIds.includes(userId);
 
         if (!isDoer) {
             const role = await this.groupRepository.getMemberRole(groupId, userId);
             if (role !== 'ADMIN') {
-                throw new Error('You can only delete your own tasks unless you are an admin');
+                throw new ForbiddenError(
+                    'La suppression est réservée à la personne qui a fait cette tâche et aux administrateurs de l’espace. Tu peux en revanche la modifier.',
+                );
             }
         }
 
-        // 4. Delete (TaskBeneficiary cascade handled by Prisma)
+        // 3. Delete (TaskBeneficiary cascade handled by Prisma)
         await this.taskRepository.delete(taskId);
     }
 }

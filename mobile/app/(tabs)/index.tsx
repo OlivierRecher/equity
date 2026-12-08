@@ -260,6 +260,8 @@ export default function DashboardScreen() {
           groupId={groupId ?? ''}
           task={selectedTask}
           members={data.balances}
+          currentUserId={currentUserId}
+          isAdmin={isAdmin}
           onClose={closeTaskDetails}
           onEdit={editTaskFromDetails}
         />

@@ -22,3 +22,13 @@ export class EntityNotFoundError extends DomainError {
         super(`${entity} not found with id: ${id}`);
     }
 }
+
+/** The user is authenticated but not allowed to perform this action (→ 403). */
+export class ForbiddenError extends DomainError {}
+
+export class TaskNotFoundError extends EntityNotFoundError {
+    constructor(taskId: string) {
+        super('Task', taskId);
+        this.message = 'Cette tâche n’existe plus. Elle a peut-être été supprimée par un autre membre.';
+    }
+}
