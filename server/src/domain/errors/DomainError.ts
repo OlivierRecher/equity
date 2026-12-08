@@ -23,9 +23,6 @@ export class EntityNotFoundError extends DomainError {
     }
 }
 
-/** The user is authenticated but not allowed to perform this action (→ 403). */
-export class ForbiddenError extends DomainError {}
-
 export class TaskNotFoundError extends EntityNotFoundError {
     constructor(taskId: string) {
         super('Task', taskId);

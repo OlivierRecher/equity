@@ -16,14 +16,12 @@ interface TaskDetailsSheetProps {
     groupId: string;
     task: TaskHistoryItemDTO | null;
     members: UserBalanceDTO[];
-    currentUserId: string;
-    isAdmin: boolean;
     onClose: () => void;
     onEdit: (task: TaskHistoryItemDTO) => void;
 }
 
 const TaskDetailsSheet = forwardRef<BottomSheet, TaskDetailsSheetProps>(
-    ({ groupId, task, members, currentUserId, isAdmin, onClose, onEdit }, ref) => {
+    ({ groupId, task, members, onClose, onEdit }, ref) => {
         const queryClient = useQueryClient();
         const insets = useSafeAreaInsets();
 
@@ -56,8 +54,6 @@ const TaskDetailsSheet = forwardRef<BottomSheet, TaskDetailsSheetProps>(
         const beneficiaryNames = task
             ? members.filter((m) => task.beneficiaryIds.includes(m.userId)).map((m) => m.userName)
             : [];
-        // Anyone can edit; only a doer or an admin can delete (mirrors the server rule).
-        const canDelete = task !== null && (isAdmin || task.doerIds.includes(currentUserId));
         const everyone = task !== null && beneficiaryNames.length === members.length;
         const share = task && task.beneficiaryIds.length > 0 ? task.value / task.beneficiaryIds.length : 0;
 
@@ -128,22 +124,15 @@ const TaskDetailsSheet = forwardRef<BottomSheet, TaskDetailsSheetProps>(
                                     <Pencil size={18} color={colors.onInk} strokeWidth={2.25} />
                                     <Text style={styles.editButtonText}>Modifier</Text>
                                 </Pressable>
-                                {canDelete && (
-                                    <Pressable
-                                        style={({ pressed }) => [styles.deleteButton, pressed && styles.deleteButtonPressed]}
-                                        onPress={handleDelete}
-                                        accessibilityRole="button"
-                                    >
-                                        <Trash2 size={18} color={colors.negative} strokeWidth={2.25} />
-                                        <Text style={styles.deleteButtonText}>Supprimer</Text>
-                                    </Pressable>
-                                )}
+                                <Pressable
+                                    style={({ pressed }) => [styles.deleteButton, pressed && styles.deleteButtonPressed]}
+                                    onPress={handleDelete}
+                                    accessibilityRole="button"
+                                >
+                                    <Trash2 size={18} color={colors.negative} strokeWidth={2.25} />
+                                    <Text style={styles.deleteButtonText}>Supprimer</Text>
+                                </Pressable>
                             </View>
-                            {!canDelete && (
-                                <Text style={styles.permissionNote}>
-                                    La suppression est réservée à {task.doerNames.join(' & ')} et aux administrateurs de l’espace.
-                                </Text>
-                            )}
                         </>
                     )}
                 </BottomSheetView>
@@ -261,13 +250,6 @@ const styles = StyleSheet.create({
     },
     deleteButtonPressed: {
         backgroundColor: colors.negativeSoftPressed,
-    },
-    permissionNote: {
-        marginTop: -8,
-        fontSize: 13,
-        lineHeight: 18,
-        color: colors.secondaryLabel,
-        textAlign: 'center',
     },
     deleteButtonText: {
         fontSize: 17,

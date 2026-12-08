@@ -4,7 +4,6 @@ import { DomainError, TaskNotFoundError } from '../../domain/errors/DomainError.
 export interface UpdateTaskInputDTO {
     taskId: string;
     groupId: string;
-    userId: string;
     catalogId?: string;
     value: number;
     beneficiaryIds: string[];
