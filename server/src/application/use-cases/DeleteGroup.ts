@@ -1,4 +1,5 @@
 import type { IGroupRepository } from '../../domain/ports/IGroupRepository.js';
+import { ForbiddenError } from '../../domain/errors/DomainError.js';
 
 export class DeleteGroup {
     constructor(private readonly groupRepository: IGroupRepository) {}
@@ -8,7 +9,7 @@ export class DeleteGroup {
 
         const role = await this.groupRepository.getMemberRole(groupId, userId);
         if (role !== 'ADMIN') {
-            throw new Error('Only admins can delete the group');
+            throw new ForbiddenError('Seul un administrateur peut supprimer l’espace.');
         }
 
         await this.groupRepository.delete(groupId);
